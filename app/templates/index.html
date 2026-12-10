@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Your lists</h1>
+  <p>Current plan <strong>{{ user.plan | capitalize }}</strong></p>
+  {% if user.plan == "free" %}
+    <form method="post" action="/upgrade">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button>Simulate upgrade to Paid</button>
+    </form>
+  {% endif %}
+  <ul>
+    {% for list in lists %}
+      <li><a href="/lists/{{ list.id }}">{{ list.title }}</a>{% if list.owner_id != user.id %} · Shared with you{% endif %}</li>
+    {% else %}
+      <li>No lists yet.</li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/lists" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>New list name <input name="title" maxlength="120" required></label>
+    <button>Create list</button>
+  </form>
+{% endblock %}

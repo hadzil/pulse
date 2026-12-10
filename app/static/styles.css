@@ -1,0 +1,15 @@
+:root { font: 16px/1.5 system-ui, sans-serif; color: #17213a; background: #f4f6fb; }
+body { margin: 0; }
+header, main { max-width: 46rem; margin: auto; padding: 1rem; }
+header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+.brand { font-size: 1.4rem; font-weight: 750; margin-right: auto; }
+a { color: #244ba3; }
+main { background: white; border-radius: .75rem; }
+.stack { display: grid; justify-items: start; gap: .75rem; margin-block: 1rem; }
+.stack input { display: block; max-width: 100%; }
+input, button { font: inherit; padding: .35rem .65rem; border-radius: .35rem; border: 1px solid #687289; }
+button { color: white; background: #244ba3; cursor: pointer; }
+.tasks li { margin-block: .75rem; }
+.tasks form { margin-top: .35rem; }
+form { margin-bottom: 0; }
+:focus-visible { outline: 3px solid #9a5300; outline-offset: 2px; }

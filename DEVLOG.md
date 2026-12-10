@@ -1,0 +1,29 @@
+# Pulse Phase 1 development log
+
+## 2026-12-10
+
+- Inspected the repository. It contained only Git metadata, and main had no commits. Proposed the architecture and file structure, then waited for approval before creating project files.
+- Implemented the server-rendered app, SQLAlchemy models, service-layer rules, and Compose setup after approval. Applied the follow-up requirements for UTC, post-commit analytics, idempotent demo data, and database readiness.
+- Chose read-only access for recipients. Sharing and simulated upgrades lock the owner row in PostgreSQL so concurrent requests cannot let a free owner share a second distinct list. The local Compose setup keeps the database port internal. The README documents future read-only database access.
+- The sandbox blocked the initial pip download and Docker API probe. Retried with approved access, installed development dependencies, and started the Compose services.
+- The first local pytest run reported 1 failure, 6 passes, and 1 skip. The browser posted an empty optional due date and got HTTP 422. Changed the form handlers to accept blank due dates and reminder times before parsing nonblank input.
+- The first attempt to launch the PostgreSQL suite failed at Python startup because PowerShell command quoting truncated the script. Passed the script over standard input on retry. The suite then reported 1 failure and 7 passes because the HTTPS cookie test inherited Compose's local HTTP setting. Made the test explicitly enable HTTPS-only cookies.
+- The local SQLite suite then reported 7 passes and 1 PostgreSQL-only skip. The PostgreSQL suite reported 8 passes, including concurrent sharing and repeatable seeding. Both reported one Starlette test client deprecation warning about AnyIO's BlockingPortal.
+- Verified Compose startup with `docker compose up --build -d --wait --wait-timeout 120`. PostgreSQL and the application became healthy. Host requests returned `{"status":"ok"}` for `/health` and HTTP 200 for `/login`. Corrected a template encoding issue found in the final file review and rebuilt the app. Both services reached healthy again.
+- Phase 1 uses SQLAlchemy table creation for initial startup and an opt-in demo seed command. PostHog, payment processing, notification delivery, and database role provisioning remain outside this phase.
+
+### Sharing feedback
+
+- Manual testing confirmed that the free-plan limit blocks sharing a second distinct list and that the simulated upgrade permits it. The user reported that a successful share had no visible confirmation.
+- Added a one-time confirmation after the share redirect and a persistent recipient list on the owner's list page. Added a browser regression test for confirmation, refresh behavior, the free-plan limit, and recipient visibility.
+- Rebuilt the Compose app and verified that both services reached healthy. The local pytest suite reported 8 passes and 1 PostgreSQL-only skip. The first PostgreSQL rerun stopped at fixture setup because the disposable test database was missing.
+- Created the disposable test database and reran the PostgreSQL suite. All 9 tests passed. Both passing runs reported the existing Starlette test client deprecation warning.
+
+### First-commit verification
+
+- Ran the full suite against the dedicated PostgreSQL test database, including the sharing feedback regression and concurrent sharing test. All 9 tests passed in 12.75 seconds. The existing Starlette and AnyIO deprecation warning remains.
+- Rebuilt and recreated both services with `docker compose up --build --force-recreate -d --wait --wait-timeout 120`, retaining the data volume. PostgreSQL became healthy before FastAPI started. Both reported healthy, and host requests returned `{"status":"ok"}` for `/health` and HTTP 200 for `/login`.
+- Reviewed the Git candidates for credential literals, common provider key patterns, private keys, embedded connection credentials, and unexpected files. Found only documented loopback development defaults and synthetic test values. The README calls for generated secrets in shared environments and Secure cookies over HTTPS. The app binds to loopback and PostgreSQL has no published host port.
+- Verified Git ignores local dotenv files, the virtual environment, test caches, and Python bytecode while allowing `.env.example`. Docker excludes Git metadata, root dotenv files, and development caches from its build context. The Dockerfile copies only the runtime requirements and application tree. Docker's dotenv rule covers root files, so keep local dotenv files at the documented repository-root location.
+- All 31 visible candidates belong in the first Phase 1 commit. The repository has an empty index and no commits. Preserved the verification request in `docs/prompts/005-foundation-verification.md`.
+- Phase 1 remains a local assessment app. Known local credentials and HTTP cookie settings require replacement for shared use. Schema migrations, a separately provisioned read-only database role, remote analytics, payment processing, and notification delivery remain outside this phase.
