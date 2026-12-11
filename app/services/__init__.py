@@ -136,7 +136,7 @@ class Pulse:
         task = self._owned_task(user_id, list_id, task_id, lock=True)
         if not task.completed:
             task.completed = True
-            self._commit("task_completed", user_id, list_id=list_id, task_id=task_id)
+            self._commit("task_done", user_id, list_id=list_id, task_id=task_id)
 
     def _lock_user(self, user_id):
         self.actor(user_id)
