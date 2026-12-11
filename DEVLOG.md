@@ -86,3 +86,21 @@
 - For `alice@example.com`, the account tool returned user ID 1 and plan `free`. The sharing tool returned one distinct owned list shared, list ID 1, a limit of one, zero remaining capacity, and no truncation under the 20-ID cap. The account and sharing values match the original demo seed.
 - The task summary returned 7 owned lists and 7 tasks, with 4 completed and 3 outstanding. The original seed had 2 owned lists and 3 tasks, with 1 completed and 2 outstanding. The smoke test left the current state intact.
 - A nonexistent account returned `exists: false` with the account view as its source. A malformed email returned `invalid_email` with the message “Enter a valid email address.” The existing database and permissions were left intact, and no credentials were displayed.
+
+### Read-only GitHub CLI tools
+
+- Added five reusable Python tools backed by predefined `gh` read operations for releases, pull requests, issues, and repository files. A file lookup pins the ref to a commit before reading. Results include source URLs and mark repository content as untrusted.
+- Restricted commands to one configured GitHub.com repository. The wrapper validates arguments, invokes an absolute CLI executable with `shell=False`, and uses a fresh temporary working directory and CLI configuration. It passes only the dedicated token as `GH_TOKEN`, fails closed when it is missing, discards stderr, and sanitizes returned text and failures.
+- Bounded stdout collection at the pipe, terminated timed-out or oversized commands, and added item, changed-file, and text limits. Oversized JSON returns a structured truncation error. Diff and file output can return a flagged prefix. Files must be UTF-8 text, and submodule content is excluded.
+- Added an opt-in Compose image with Debian's GitHub CLI package and kept runtime configuration separate from the app and MCP services. The first offline field check without a token could not reach CLI field validation. Reran it using a synthetic token in a network-disabled container and found that packaged `gh` 2.46.0 lacks `baseRefOid`. Switched to supported `baseRefName`, retaining head and merge commit identifiers.
+- Rebuilt the image, verified missing-token behavior, and confirmed every requested CLI field and option offline. The final full PostgreSQL run reported 34 passes in 7.87 seconds, including 13 mocked GitHub cases. The existing Starlette/AnyIO deprecation warning remains.
+- Live repository access, token permissions, and response behavior remain to be verified separately. No real token was accessed and no authenticated GitHub call was made.
+
+### Live GitHub CLI verification
+
+- Exercised all five Python tools through the existing Compose service against the configured Pulse repository. Four releases were returned without truncation. Release descriptions gave simulated effective dates of November 5 for v0.1.1, November 12 for v0.2.0, and November 16 for v0.2.1, all in 2026. The v0.1.0 description did not specify a simulated effective date.
+- The PR listing returned five merged PRs: #6, #5, #4, #2, and #1. Retrieved PR #2 and the follow-up fix PR #4. Both returned six changed files and an untruncated diff. PR #2 renamed `task_completed` to `task_done` in the allowlist and completion service. PR #4 reversed that rename.
+- The issue listing returned closed incident #3, “Task completion analytics dropped after v0.2.0.” Its description dates the simulated report to November 15, 2026, and says users could still complete tasks.
+- Fetched `app/analytics.py` at both tags. The v0.2.0 source URL pinned commit `0735395fef983a9e5e34c930ea1b93408208f903` and contained `task_done`. The v0.2.1 URL pinned commit `d1f5599c99cec5db4bc6d3ac877fcd423580ddb8` and contained `task_completed`. Both file results were untruncated.
+- An invalid PR number, a traversal path, and a repository override each returned `invalid_argument`. In a separate Compose run with no dedicated token and synthetic fallback credentials present, the wrapper returned `missing_token` without spawning the CLI. Result checks confirmed the configured token was absent from returned output.
+- Live reads succeeded. The verification did not inspect the token's permission settings or attempt writes. No integration defect was found and no application code changes were needed.
