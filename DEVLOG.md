@@ -40,3 +40,11 @@
 ## 2026-12-11
 
 - The user manually configured the PostHog project token in the Git-ignored `.env` file, restarted Docker Compose, performed actions in Pulse, and verified that the resulting events appeared in PostHog Cloud.
+
+### Simulated v0.2.0 analytics regression
+
+- Implemented the fictional release effective November 12, 2026. A task's first completion now emits `task_done` after the database commit, and the PostHog allowlist accepts that name with the original `list_id`, `task_id`, and UTC timestamp handling. Other event names and task completion behavior are unchanged.
+- This intentionally breaks the analytics contract. Consumers filtering only for `task_completed` would miss new completions after the fictional release. No compatibility alias, dual emission, or historical events were added.
+- Updated the service test to require `task_done` in the exact post-commit event sequence and still verify the committed completion state and duplicate suppression. Updated the mocked PostHog payload test to require the renamed event with the same IDs and UTC timestamp, and explicitly reject the retired event name.
+- Ran the full suite against the disposable Compose PostgreSQL database using the example configuration. All 13 tests passed in 5.74 seconds, including the existing browser task completion test. The existing Starlette/AnyIO deprecation warning remains. No real credentials were accessed and no events were sent to PostHog during this run.
+- During manual regression verification, the user could select `task_done` in PostHog, but initially saw no matching events. The user verified the event allowlist inside the running Docker container. After waiting and reloading PostHog, the event appeared. The cause of the delay remained undetermined. Verification required no code changes.
