@@ -94,3 +94,24 @@ The uploader exclusively claims a local receipt before capture. Keep that direct
 Stable event UUIDs provide a second layer of protection for identical retries. PostHog deduplication is eventual and requires the same UUID, event name, distinct ID, and UTC date. Replays can temporarily affect counts and can trigger downstream consumers again. The UUIDs are tied to the fixed versioned dataset. Preserve the generator version for recovery. See the [PostHog event deduplication documentation](https://posthog.com/docs/data/events#event-deduplication).
 
 The SDK uses historical migration mode and drains pending events at shutdown. A drained receipt reports that no SDK failure was observed. Confirm final counts in PostHog before treating the import as complete.
+
+## Optional GitHub tools
+
+`pulse_github.tools.GitHubTools` is a Python integration for the support and reviewer agents. It exposes five methods. Release and issue listings include descriptions, PR listings include merged PRs, and PR detail includes changed files and a diff. File lookups resolve the supplied branch, tag, or commit to a commit SHA and cite the file at that commit.
+
+Configure `PULSE_GITHUB_REPO` as `owner/repo` for one GitHub.com repository. Supply `PULSE_GITHUB_TOKEN` through the process environment or the ignored root `.env` when using Compose. Use a fine-grained token scoped to that repository with read access to Contents, Pull requests, and Issues. The wrapper supplies only the dedicated token to `gh`, uses a temporary CLI configuration and working directory, and fails closed if the token is missing. It does not use a normal `gh auth login`, generic GitHub credentials, application secrets, or MCP database credentials.
+
+On the host, install `gh` on PATH and call the Python methods. The optional Compose image packages the CLI independently of the app and MCP images. Build it or check the installed CLI version without a token as follows.
+
+```powershell
+docker compose --env-file .env.example build github-tools
+docker compose --env-file .env.example run -T --rm --no-deps -e PULSE_GITHUB_TOKEN= github-tools gh --version
+```
+
+Once live verification is authorized and configured, callers can use the container to exercise the wrapper.
+
+```powershell
+docker compose run -T --rm --no-deps github-tools python -c "from pulse_github.tools import GitHubTools; print(GitHubTools().list_releases())"
+```
+
+Each command has an 8-second timeout. Lists cap at 20 items, changed-file lists at 50, descriptions at 1,500 characters, diffs at 24 KiB, and file text at 16 KiB. Metadata over the 256 KiB collection cap returns a structured truncation error. A result marked `truncated` contains an incomplete list or text prefix. Text support is limited to UTF-8 repository files, and submodules are excluded. Results mark repository text as untrusted. Use it as evidence, and keep it out of agent instructions and executable commands.

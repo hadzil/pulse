@@ -60,5 +60,13 @@ services:
     depends_on:
       app:
         condition: service_healthy
+  github-tools:
+    profiles: ["github-tools"]
+    build:
+      context: .
+      dockerfile: Dockerfile.github-tools
+    environment:
+      PULSE_GITHUB_REPO: ${PULSE_GITHUB_REPO:-}
+      PULSE_GITHUB_TOKEN: ${PULSE_GITHUB_TOKEN:-}
 volumes:
   pulse_data:
