@@ -48,3 +48,10 @@
 - Updated the service test to require `task_done` in the exact post-commit event sequence and still verify the committed completion state and duplicate suppression. Updated the mocked PostHog payload test to require the renamed event with the same IDs and UTC timestamp, and explicitly reject the retired event name.
 - Ran the full suite against the disposable Compose PostgreSQL database using the example configuration. All 13 tests passed in 5.74 seconds, including the existing browser task completion test. The existing Starlette/AnyIO deprecation warning remains. No real credentials were accessed and no events were sent to PostHog during this run.
 - During manual regression verification, the user could select `task_done` in PostHog, but initially saw no matching events. The user verified the event allowlist inside the running Docker container. After waiting and reloading PostHog, the event appeared. The cause of the delay remained undetermined. Verification required no code changes.
+
+### Simulated v0.2.1 analytics compatibility fix
+
+- Fictional release effective November 16, 2026. The root cause was the v0.2.0 rename in both the task completion service and the PostHog allowlist. Task completion still worked, but consumers filtering for `task_completed` missed new events.
+- Restored `task_completed` as the sole completion event in both locations. It still fires after the successful commit with the same list ID, task ID, and UTC timestamp. The service and adapter tests again require the original event, and the mocked adapter test verifies it rejects `task_done`.
+- Existing consumers receive new completions under the original name. Events from the simulated incident remain under `task_done`, so a query filtering only for `task_completed` still misses that interval. No dual emission, rewrite, or backfill was performed.
+- Ran the full suite against the disposable Compose PostgreSQL database using the example configuration. All 13 tests passed in 4.92 seconds, with one existing Starlette/AnyIO deprecation warning. The run accessed no real credentials and sent no events to PostHog.
