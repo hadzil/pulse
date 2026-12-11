@@ -33,5 +33,32 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  mcp:
+    profiles: ["mcp"]
+    build: &mcp_build
+      context: .
+      dockerfile: Dockerfile.mcp
+    image: pulse-mcp:local
+    environment:
+      MCP_DB_HOST: db
+      MCP_DB_NAME: pulse
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
+  mcp-provision:
+    profiles: ["mcp"]
+    build: *mcp_build
+    image: pulse-mcp:local
+    command: ["python", "-m", "pulse_mcp.provision"]
+    environment:
+      PGHOST: db
+      PGDATABASE: pulse
+      PGUSER: pulse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-local-development-only}
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:-}
+    depends_on:
+      app:
+        condition: service_healthy
 volumes:
   pulse_data:

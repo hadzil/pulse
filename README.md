@@ -33,7 +33,37 @@ Tests use temporary SQLite databases by default. To run the same suite with Post
 
 Owners manage tasks and sharing. Recipients can view the lists shared with them. Due dates are calendar dates. Paid users can store or clear UTC reminder times. Billing and reminder delivery are simulated and out of scope, respectively.
 
-Runtime PostgreSQL credentials stay server-side. The local Compose database user bootstraps the schema. For a future read-only integration, provision separate credentials with database CONNECT and schema USAGE, grant SELECT only on the approved tables or views, and exclude password hashes. The application does not create that role in Phase 1. Schema changes after this initial foundation will need migrations.
+Runtime PostgreSQL credentials stay server-side. The local Compose database user bootstraps the schema. Schema changes after this initial foundation will need migrations.
+
+## Optional PostgreSQL MCP server
+
+The local server uses the official Python SDK with FastMCP over stdio. It exposes account, sharing, and task summary lookups by email. A missing account returns `exists: false`. Paid users have a null sharing limit and remaining capacity, indicating unlimited sharing. The sharing tool returns an exact count and at most 20 sorted IDs with a truncation flag. Results cite the view and user ID where available.
+
+Set a separate generated `MCP_DB_PASSWORD` in the ignored root `.env` file. Then build and provision the optional service.
+
+```powershell
+docker compose build mcp
+docker compose run -T --rm mcp-provision
+```
+
+The provisioner waits for the application schema to be ready and runs with the local schema owner's credentials. It can be rerun against an existing volume and does not change application records. Rerun it after changing the MCP password. The MCP server container receives only its own database configuration.
+
+Use the following as the stdio launch command. From an MCP host, set the executable to `docker` and pass the rest as arguments. Run it from the repository root.
+
+```powershell
+docker compose run -T --rm mcp
+```
+
+To check all three tools using the official MCP client, seed the synthetic accounts if needed and run the check command.
+
+```powershell
+docker compose exec -T -e DEMO_PASSWORD='<synthetic-password>' app python -m app.seed
+docker compose run -T --rm mcp python -m pulse_mcp.check alice@example.com python -m pulse_mcp.server
+```
+
+The optional provisioner grants `pulse_mcp_reader` database CONNECT, USAGE on `pulse_support`, and SELECT on three views. The role has no memberships or elevated role attributes. The views omit password hashes, recipient emails, titles, due dates, and reminders. Application-table writes and direct reads are denied by PostgreSQL, independently of the connection's read-only default. The provisioner rejects conflicting application relation, schema, and sequence privileges. It does not change cluster-wide defaults such as catalog visibility or PostgreSQL's public temporary-table privilege.
+
+Treat the stdio client as trusted support tooling. It can request any email, and direct possession of the database login allows reading all rows projected by the views, including account emails needed for lookup. The server has no public port or per-customer authorization layer.
 
 ## Optional PostHog analytics
 
