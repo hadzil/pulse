@@ -105,7 +105,7 @@ def test_analytics_observes_committed_rows_and_skips_failed_or_noop_writes(db, e
                 if "task_id" in properties:
                     task = reader.get(Task, properties["task_id"])
                     assert task is not None
-                    assert task.completed == (name == "task_done")
+                    assert task.completed == (name == "task_completed")
                 if name == "list_shared":
                     assert reader.get(
                         ListShare, (properties["list_id"], properties["recipient_id"])
@@ -129,7 +129,7 @@ def test_analytics_observes_committed_rows_and_skips_failed_or_noop_writes(db, e
         pulse.register("a@example.com", PASSWORD)
     assert events == [
         "signed_up", "list_created", "task_added",
-        "task_done", "list_shared", "upgraded",
+        "task_completed", "list_shared", "upgraded",
     ]
 
 

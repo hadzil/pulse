@@ -17,7 +17,7 @@ def test_posthog_event_payloads():
         "signed_up": {},
         "list_created": {"list_id": 2},
         "task_added": {"list_id": 2, "task_id": 3},
-        "task_done": {"list_id": 2, "task_id": 3},
+        "task_completed": {"list_id": 2, "task_id": 3},
         "list_shared": {"list_id": 2, "recipient_id": 9},
         "upgraded": {},
     }
@@ -38,7 +38,7 @@ def test_posthog_event_payloads():
     analytics.record("task_added", 7, occurred_at=timestamp, task_id="Private")
     assert client.capture.call_args.kwargs["properties"] == {}
     client.reset_mock()
-    analytics.record("task_completed", 7, occurred_at=timestamp, list_id=2, task_id=3)
+    analytics.record("task_done", 7, occurred_at=timestamp, list_id=2, task_id=3)
     analytics.record("unsupported_event", 7, occurred_at=timestamp)
     client.capture.assert_not_called()
 

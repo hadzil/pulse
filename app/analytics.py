@@ -12,7 +12,7 @@ EVENT_PROPERTIES = {
     "signed_up": (),
     "list_created": ("list_id",),
     "task_added": ("list_id", "task_id"),
-    "task_done": ("list_id", "task_id"),
+    "task_completed": ("list_id", "task_id"),
     "list_shared": ("list_id", "recipient_id"),
     "upgraded": (),
 }
