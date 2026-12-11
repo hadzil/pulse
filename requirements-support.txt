@@ -1,0 +1,2 @@
+-r requirements-mcp.txt
+openai==3.66.0

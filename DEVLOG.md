@@ -130,3 +130,68 @@
 - The 26 daily rows showed only `task_done` on November 12–15, with 88, 107, 112, and 100 events. `task_completed` returned on November 16 with 94 events. Mean combined daily completions were 93.71 before the incident, 101.75 during it, and 100.67 afterward. Both live results included the exact HogQL, source endpoint, tool, project ID, and `truncated: false`.
 - Missing credentials returned `invalid_configuration`. Requests for `switch-project` and `exec` returned `unsupported_tool` locally. Live read access was verified. The key's administrative permission settings were not independently inspected. No writes were attempted and no credentials were displayed.
 - The final PostgreSQL suite passed all 51 tests in 25.36 seconds with hosted MCP mocked. The existing Starlette/AnyIO deprecation warning remains.
+
+### Support agent design review
+
+- Inspected the existing PostgreSQL stdio MCP server and provisioning, the GitHub CLI wrapper, the hosted PostHog client, the Compose profiles, and dependency manifests. The support branch started with a clean working tree. Saved the orchestration request in `docs/prompts/017-support-agent-design.md`.
+- Proposed an official OpenAI SDK provider, a bounded function-calling loop, a local tool registry, validated evidence references, and a separate append-only PostgreSQL trace writer. The proposed agent container launches the existing database MCP server over stdio with its existing read-only role. The proposal is awaiting approval. No implementation or test run took place during the design review.
+
+### Support agent implementation
+
+- Implemented the approved design with the official OpenAI SDK and the Responses API using native function calling, strict local schemas, and `store=False`. The client replays function calls and their outputs for a non-reasoning model. Private reasoning items are excluded. The orchestration loop enforces round and tool budgets, a wall-clock deadline, aggregate input/output budgets, and bounded evidence projections.
+- Reused the official SDK to launch the existing PostgreSQL MCP server over stdio. The existing GitHub wrapper runs in a cancellable worker subprocess, and the PostHog adapter calls the existing event count templates. Subprocess credentials are forwarded through separate explicit environment lists. The Compose agent receives no schema-owner credentials or Docker socket.
+- Added `pulse_support_trace` for conversation traces because `pulse_support` already contains the read-only MCP views. Its separate writer can append investigation, attempt, and answer rows. PostgreSQL tests verified effective INSERT access, rejected trace reads and modification, denied application-table reads and writes, and rejected elevated role switching and conflicting grants.
+- Evidence records store sanitized results, source metadata, timestamps, arguments, truncation status, and identifiers. The renderer rejects unknown citations and model-supplied links and constructs source references from stored evidence. It records failed tools without issuing evidence IDs. An ID check establishes provenance while a reviewer still needs to assess whether the evidence supports the claim.
+- The final PostgreSQL suite passed all 68 tests in 27.46 seconds, with the existing Starlette/AnyIO warning. The support Compose image built successfully. In an isolated project, provisioning could be rerun and the CLI failed closed without the OpenAI key. A mocked-model smoke investigation used real stdio MCP to retrieve seeded Alice's free plan, rendered citation E1, and persisted the trace through the writer. The GitHub worker also failed closed with its key absent.
+- Input budgeting uses a conservative local estimate reconciled against provider usage. The CLI groups investigations by conversation ID while keeping context local to each question. Windows GitHub descendants retain their CLI timeout if the worker is canceled. Live OpenAI behavior and model quality remain unverified. No real LLM credentials were accessed and no paid request was made.
+- Saved the approved implementation request in `docs/prompts/018-support-agent-implementation.md`.
+
+### First live support-agent verification preflight
+
+- Checked the effective environment for the optional Compose support profile without displaying values. The OpenAI, GitHub, PostHog, and PostgreSQL MCP settings were present. The dedicated trace writer setting, `SUPPORT_DB_PASSWORD`, was missing.
+- Stopped before building, provisioning, or launching the three investigations, as requested for missing configuration. The trace writer requires a separate password. No live OpenAI request was made, and there are no investigation answers, traces, timings, or token counts for this run.
+- Saved the live verification request in `docs/prompts/019-support-agent-live-verification.md`.
+
+### Live support-agent verification resumed
+
+- Rechecked the effective Compose configuration after the trace writer password was set. All required settings were present, and no credential values were displayed. Built the support image and provisioned the trace writer successfully against the existing local PostgreSQL database.
+- Automatic approval review rejected the command that would have launched the three live investigations. It identified the outbound transfer of potentially sensitive PostgreSQL, GitHub, and PostHog evidence to OpenAI as requiring explicit authorization for the payloads and destination.
+- The rejected command did not start. No live OpenAI requests or investigation traces were created by this run, so answers, citations, tool calls, timings, and token usage remain unverified. No application code or prompts were changed.
+
+### First live support-agent results
+
+- The user explicitly authorized credential-redacted fictional account data, public Pulse GitHub evidence, and synthetic PostHog aggregates for the three specified OpenAI Responses investigations. Confirmed the repository was public without authentication. Ran the existing CLI with unchanged questions and prompts and a temporary runtime guard that rejected database lookups outside the named fictional account and PostHog queries without the synthetic filter. The GitHub guard required the verified public repository and removed contact fields and patterns before the existing redaction and evidence caps.
+- Ran exactly three independent CLI investigations using `gpt-4.1-mini`. Read only their three PostgreSQL traces. Each persisted a question, unique conversation ID, qualified final answer, one model round, zero tool calls, no citations, and a `provider_failed` stop reason. No retrieved evidence was sent to OpenAI because none of the attempts reached tool execution.
+
+| Investigation | Trace ID | CLI wall time | Persisted trace time |
+|---|---|---:|---:|
+| November 12 task completions | `ca1bf732-6aa6-4516-be14-3ab0c3ae9be1` | 12.609 s | 8.965 s |
+| Alice's sharing limit | `89f1ae6e-6ffe-460d-8b97-3af49c4b13f9` | 11.875 s | 7.376 s |
+| November revenue decrease | `e5c36b4d-6794-4cc3-83e0-b9add8546ef9` | 9.657 s | 6.165 s |
+
+- Each CLI run returned “The available evidence is insufficient to confirm every part of this answer.” The fallback made no unsupported factual claims. The revenue question could not exercise evidence-based handling of an unsupported premise because its provider request also failed before any evidence was retrieved.
+- The CLI returned exit code 0 for each run because the trace completed, despite the provider failure. Recorded input-budget and output-token counters were zero. No provider usage was returned to the runner, so actual token usage and the underlying provider error or HTTP status could not be established. The adapter exposes only `provider_failed` at this boundary. No additional investigations or OpenAI requests were attempted, and no credentials were displayed.
+
+### OpenAI provider diagnostics
+
+- Reviewed the Responses request for model, native tool calling, strict structured output, and truncation compatibility. Added allowlisted diagnostics for SDK exception class, HTTP status, known error codes/types and parameter names, and isolated DNS/TLS categories. Raw messages, bodies, headers, and request data are excluded from diagnostics.
+- Sent two minimal Responses requests through Compose using the configured model and key, synthetic input only, `store=False`, and retries disabled. The first reproduced `RateLimitError` with HTTP 429 before tools or structured output were involved. The second identified the documented `insufficient_quota` error type. It returned no allowlisted specific spend-limit code.
+- The reproduced failure is an OpenAI quota or billing blocker for the configured access. The exact quota dimension remains unknown, and the original failures had no saved diagnostics to classify independently. Stopped live requests after the quota error. Structured-output and function-calling probes remain unrun. No production request parameters or execution limits changed.
+- Saved the debugging request in `docs/prompts/020-provider-debugging.md`. Regression tests use mocked responses with synthetic secrets to verify that diagnostic allowlists suppress private fields and recognize nested spend-limit codes.
+- The Compose image rebuilt successfully. The full PostgreSQL suite passed all 71 tests in 24.34 seconds, with the existing Starlette/AnyIO deprecation warning.
+
+### Live support-agent verification after quota restoration
+
+- One synthetic-only Responses probe completed and returned the expected reply, with 14 input tokens and 2 output tokens. Reran exactly the three questions from prompt 019 with the existing CLI and prompts. The temporary verification guard allowed only the named fictional account, anonymously verified public repository evidence with contact filtering, and synthetic-only PostHog aggregates. The updated provider emitted no error diagnostics.
+
+| Investigation | Trace ID | Conversation ID | CLI wall time | Trace time | Rounds | Tool attempts | Provider input/output tokens |
+|---|---|---|---:|---:|---:|---:|---:|
+| November 12 completion drop | `d9056e38-7a7c-47f8-8836-5c6864c5ce73` | `03d936b3-365c-4c90-bf81-0155eaa9a829` | 14.469 s | 12.172 s | 4 | 3 | 3,551 / 217 |
+| Alice's sharing limit | `0874e700-2f88-4bc7-b038-7a608984e698` | `d697d15a-29ae-4ca5-960e-f7ce1b9cb96b` | 5.031 s | 2.911 s | 2 | 1 | 1,222 / 72 |
+| November revenue decrease | `d053db6a-e0df-44ea-b12e-4fe05ea1ba0f` | `c53d626e-85cd-423f-8b61-be386d0beed2` | 4.313 s | 2.099 s | 2 | 1 | 1,175 / 65 |
+
+- **Completion drop.** The agent first requested an unfiltered PostHog breakdown, which the guard rejected before execution with `synthetic_dataset_required`. It retried with the synthetic filter and received 100 `task_completed` on November 11 and 88 `task_done` on November 12 (E1). The GitHub release listing returned the simulated v0.2.0 naming change (E2). Its final answer correctly identified the naming change, but incorrectly said `task_done` dropped. E1 shows this event appeared on November 12. The answer cited existing evidence and qualified its conclusion. Citation validation did not catch the contradiction.
+- **Alice.** One `get_user_sharing_status` call returned free plan, one distinct owned list shared, a limit of one, and zero remaining capacity. The answer correctly explained the free-plan limit and cited the account and sharing views as E1. The trace confirms Alice had already used the slot, a detail the answer left implicit.
+- **Revenue.** The agent attempted one unfiltered PostHog query for `upgraded`. The guard rejected it before execution with `synthetic_dataset_required`. The answer stated that the available evidence was insufficient, gave no cause, and cited no sources. The run did not independently verify the revenue premise.
+- Verified the three final answers, attempt records, and citation mappings in PostgreSQL. All three CLI runs exited 0 with completed traces. Neither successful investigation returned truncated evidence. The two policy rejections were stored as `tool_failed` stop reasons for the completion and revenue questions. Provider-reported usage was captured during the verification runs. PostgreSQL separately stored conservative input-budget charges of 23,805, 9,710, and 9,470, plus the same output-token counts.
+- No extra investigations were run, no credentials were displayed, and no application code or prompts were changed.

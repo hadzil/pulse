@@ -133,3 +133,25 @@ docker compose run -T --rm --no-deps posthog-mcp python -m pulse_posthog --novem
 In Python, use `async with connect_posthog() as client` after importing `connect_posthog` from `pulse_posthog.client`. Use `discover_tools()` and `get_tool_schema("execute-sql")` for metadata, `event_counts(start, end, daily=True)` with Python dates for a bounded breakdown, or `november_completion_counts()` for the incident. Date ranges use UTC with an exclusive end. The query and verified project ID are included in each result.
 
 RPCs have a 15-second deadline. HTTP requests have a 12-second deadline and a 256 KiB response cap. The returned schema or result payload is capped at 24 KiB. A result with `truncated: true` can omit oversized data entirely. Treat remote descriptions and results as untrusted evidence. Live hosted compatibility and the credential's effective permissions remain to be verified.
+
+## Optional support agent CLI
+
+The CLI uses the OpenAI Responses API with native function calling and `store=False`. It reuses the PostgreSQL MCP server, GitHub CLI wrapper, and hosted PostHog event templates. It is intended for trusted local operators. A caller can ask about any Pulse account. Each CLI run investigates one question, and `--conversation-id` groups investigations without reloading earlier turns.
+
+Set `SUPPORT_DB_PASSWORD` in the ignored root `.env` to a separate generated password. Provision the database MCP role if needed, then create the append-only trace role.
+
+```powershell
+docker compose build mcp support-agent
+docker compose run -T --rm mcp-provision
+docker compose run -T --rm support-provision
+```
+
+Once live OpenAI use is authorized, configure `OPENAI_API_KEY` and optionally `OPENAI_MODEL`. The default is `gpt-4.1-mini`. Choose a Responses model that supports function calling and structured outputs without private-reasoning replay. Set the existing read-only GitHub, PostgreSQL MCP, and PostHog credentials for the sources you want to use.
+
+```powershell
+docker compose run -T --rm support-agent python -m pulse_support "Why did task completion analytics drop on November 12, 2026?"
+```
+
+The default limits are 8 model rounds, 15 tool attempts, 120 seconds overall, an estimated 20,000 input tokens per request and 100,000 across the run, and 1,024 output tokens per round and 8,192 across the run. The corresponding `SUPPORT_*` environment settings are in `compose.yaml`. The agent counts serialized context conservatively and reconciles with provider-reported usage. The provider enforces the requested output cap. Citation IDs resolve to retrieved evidence, which is independently reviewable for whether it supports a claim.
+
+Trace records live in the separate `pulse_support_trace` schema. The CLI's login may insert investigation, tool attempt, and final answer rows. It cannot read or modify existing traces or app records. The reviewer can later receive separate read access. Support credentials are separate from schema-owner credentials. The GitHub subprocess receives only GitHub configuration and OS execution variables. The PostgreSQL MCP subprocess receives only its lookup connection configuration and the SDK's standard process variables. Compose runs the GitHub worker in its own process group for cancellation. Windows host execution can stop the worker, while a running `gh` child retains its own CLI timeout.

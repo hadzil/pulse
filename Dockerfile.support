@@ -1,0 +1,12 @@
+FROM python:3.12-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates gh \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements-support.txt requirements-mcp.txt ./
+RUN pip install --no-cache-dir -r requirements-support.txt
+COPY pulse_support ./pulse_support
+COPY pulse_mcp ./pulse_mcp
+COPY pulse_github ./pulse_github
+COPY pulse_posthog ./pulse_posthog
+CMD ["python", "-m", "pulse_support"]
