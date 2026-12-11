@@ -68,5 +68,13 @@ services:
     environment:
       PULSE_GITHUB_REPO: ${PULSE_GITHUB_REPO:-}
       PULSE_GITHUB_TOKEN: ${PULSE_GITHUB_TOKEN:-}
+  posthog-mcp:
+    profiles: ["posthog-mcp"]
+    build:
+      context: .
+      dockerfile: Dockerfile.posthog-mcp
+    environment:
+      POSTHOG_PERSONAL_API_KEY: ${POSTHOG_PERSONAL_API_KEY:-}
+      POSTHOG_PROJECT_ID: ${POSTHOG_PROJECT_ID:-}
 volumes:
   pulse_data:

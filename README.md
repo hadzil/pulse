@@ -115,3 +115,21 @@ docker compose run -T --rm --no-deps github-tools python -c "from pulse_github.t
 ```
 
 Each command has an 8-second timeout. Lists cap at 20 items, changed-file lists at 50, descriptions at 1,500 characters, diffs at 24 KiB, and file text at 16 KiB. Metadata over the 256 KiB collection cap returns a structured truncation error. A result marked `truncated` contains an incomplete list or text prefix. Text support is limited to UTF-8 repository files, and submodules are excluded. Results mark repository text as untrusted. Use it as evidence, and keep it out of agent instructions and executable commands.
+
+## Optional hosted PostHog MCP client
+
+The client uses the official Python MCP SDK with Streamable HTTP at `https://mcp.posthog.com/mcp`. PostHog documents this shared URL for US and EU Cloud and routes based on the credential. For Pulse, configure an EU Cloud personal API key scoped to the Pulse project and read-only access, including project read and query read. Set `POSTHOG_PERSONAL_API_KEY` and the numeric `POSTHOG_PROJECT_ID` in the ignored root `.env` or process environment. The application's ingestion key is separate. [PostHog MCP authentication and project scoping](https://posthog.com/docs/model-context-protocol/faq)
+
+The connection requests PostHog's read-only tools mode, pins the project ID, and filters to `project-get` and `execute-sql`. It checks the active project with an internal `project-get` call and uses only the returned ID. The client exposes the discovered SQL schema and bounded HogQL count queries over approved Pulse events. It excludes project switching, raw caller-supplied SQL, and arbitrary tool calls. The project pin selects context. The personal key's project scope provides the upstream access boundary. [PostHog MCP tools reference](https://posthog.com/docs/model-context-protocol/tools)
+
+Build the optional image without real credentials. After live verification is authorized and configured, run discovery or the November UTC event breakdown for the synthetic dataset.
+
+```powershell
+docker compose --env-file .env.example build posthog-mcp
+docker compose run -T --rm --no-deps posthog-mcp
+docker compose run -T --rm --no-deps posthog-mcp python -m pulse_posthog --november
+```
+
+In Python, use `async with connect_posthog() as client` after importing `connect_posthog` from `pulse_posthog.client`. Use `discover_tools()` and `get_tool_schema("execute-sql")` for metadata, `event_counts(start, end, daily=True)` with Python dates for a bounded breakdown, or `november_completion_counts()` for the incident. Date ranges use UTC with an exclusive end. The query and verified project ID are included in each result.
+
+RPCs have a 15-second deadline. HTTP requests have a 12-second deadline and a 256 KiB response cap. The returned schema or result payload is capped at 24 KiB. A result with `truncated: true` can omit oversized data entirely. Treat remote descriptions and results as untrusted evidence. Live hosted compatibility and the credential's effective permissions remain to be verified.
