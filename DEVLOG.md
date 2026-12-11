@@ -55,3 +55,18 @@
 - Restored `task_completed` as the sole completion event in both locations. It still fires after the successful commit with the same list ID, task ID, and UTC timestamp. The service and adapter tests again require the original event, and the mocked adapter test verifies it rejects `task_done`.
 - Existing consumers receive new completions under the original name. Events from the simulated incident remain under `task_done`, so a query filtering only for `task_completed` still misses that interval. No dual emission, rewrite, or backfill was performed.
 - Ran the full suite against the disposable Compose PostgreSQL database using the example configuration. All 13 tests passed in 4.92 seconds, with one existing Starlette/AnyIO deprecation warning. The run accessed no real credentials and sent no events to PostHog.
+
+### Standalone synthetic analytics generator
+
+- Added a standalone Python CLI with a fixed seed and UTC event timestamps. It simulates signups, list ownership and sharing, task creation and completion, and one-way upgrades without calling Pulse services or touching application tables. Synthetic user, list, and task IDs are namespaced, and all events carry the synthetic dataset label.
+- The default dry run prints counts by UTC date and event type before any credential lookup or SDK initialization. An explicit `--upload` uses the existing PostHog SDK in historical migration mode and drains pending events at shutdown. A persistent local receipt blocks repeated and interrupted attempts for the same dataset and key. Stable UUIDs let PostHog eventually deduplicate identical retries. Key rotation or loss of the receipt bypasses the local block, and draining does not prove hosted ingestion.
+- Ran the dry run in Python and through Docker Compose. Both produced 5,854 events for 150 users between November 5 and 30, 2026, with 42–60 daily active users and 82–120 daily completions. There were 407 `task_done` events, all on November 12–15, and 2,166 `task_completed` events outside that interval.
+- All 18 PostgreSQL suite tests passed in 6.78 seconds. The five added tests cover seed reproducibility, the release timeline, lifecycles and plan rules, offline dry run, and the mocked uploader's receipt, UUID, and shutdown behavior. The existing Starlette/AnyIO deprecation warning remains.
+- Documented dry-run and eventual upload commands in the README and saved the request in `docs/prompts/009-synthetic-analytics.md`. The implementation checks used no real credentials and uploaded no events.
+
+### Synthetic analytics upload and manual verification
+
+- The user uploaded 5,854 historical events with the synthetic analytics generator. The SDK reported that it drained all events without observing delivery errors. The historical events appeared in PostHog Activity.
+- PostHog Trends showed the expected November 12–15 regression and November 16 recovery. Its displayed counts were lower than expected. The reason for the discrepancy was undetermined.
+- The user independently verified ingestion with a HogQL query filtered by `synthetic_dataset` and grouped by event name. All seven event counts matched the dry run exactly, totaling 5,854 events.
+- The upload and verification required no retry or code modification. Live duplicate ingestion remains untested.
