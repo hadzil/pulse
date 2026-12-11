@@ -33,6 +33,10 @@ Tests use temporary SQLite databases by default. To run the same suite with Post
 
 Owners manage tasks and sharing. Recipients can view the lists shared with them. Due dates are calendar dates. Paid users can store or clear UTC reminder times. Billing and reminder delivery are simulated and out of scope, respectively.
 
-Analytics receives UTC event timestamps and persistent database IDs for the actor, affected entities, and sharing recipient where applicable. Events are recorded after a successful commit. The default recorder is a no-op. A future remote adapter will need its own failure handling or durable delivery.
-
 Runtime PostgreSQL credentials stay server-side. The local Compose database user bootstraps the schema. For a future read-only integration, provision separate credentials with database CONNECT and schema USAGE, grant SELECT only on the approved tables or views, and exclude password hashes. The application does not create that role in Phase 1. Schema changes after this initial foundation will need migrations.
+
+## Optional PostHog analytics
+
+Set `POSTHOG_PROJECT_API_KEY` in your local `.env` or application environment to enable analytics. Use the project's ingestion key. `POSTHOG_HOST` defaults to `https://eu.i.posthog.com`. Leaving the key blank keeps the no-op recorder active.
+
+Pulse queues six events after successful database commits. Events use the actor's database ID as a string distinct ID, UTC timestamps, and an allowlist of numeric list, task, and recipient IDs. GeoIP enrichment and person profile processing are disabled for these events. Capture failures leave the committed operation successful. Graceful shutdown drains the SDK queue on a best-effort basis. Delivery can be lost on persistent ingestion failures or abrupt termination.

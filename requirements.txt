@@ -6,3 +6,4 @@ Jinja2==3.1.6
 python-multipart==0.0.22
 argon2-cffi==23.1.0
 itsdangerous==2.2.0
+posthog==8.15.5
