@@ -27,3 +27,16 @@
 - Verified Git ignores local dotenv files, the virtual environment, test caches, and Python bytecode while allowing `.env.example`. Docker excludes Git metadata, root dotenv files, and development caches from its build context. The Dockerfile copies only the runtime requirements and application tree. Docker's dotenv rule covers root files, so keep local dotenv files at the documented repository-root location.
 - All 31 visible candidates belong in the first Phase 1 commit. The repository has an empty index and no commits. Preserved the verification request in `docs/prompts/005-foundation-verification.md`.
 - Phase 1 remains a local assessment app. Known local credentials and HTTP cookie settings require replacement for shared use. Schema migrations, a separately provisioned read-only database role, remote analytics, payment processing, and notification delivery remain outside this phase.
+
+### PostHog integration
+
+- Preserved the analytics recorder interface and all six post-commit event triggers. Pinned the official PostHog Python SDK at 8.15.5 and added optional environment configuration with the EU ingestion endpoint as the default. A blank key selects the existing no-op recorder.
+- Limited Pulse event properties to per-event allowlists of integer IDs. The actor's persistent database ID becomes a string distinct ID, and the adapter normalizes timestamps to UTC. The adapter disables GeoIP enrichment and person profile processing.
+- The FastAPI lifespan owns the configured SDK client and calls its queue-draining shutdown method in a worker thread. Analytics exceptions after commits leave the request successful. Initialization falls back to the no-op recorder on SDK errors, and analytics warnings omit exception details and event payloads.
+- Rebuilt and started Compose twice with `.env.example` and an explicitly blank PostHog key, including a final rebuild after formatting the adapter. Both services were healthy and the host `/health` endpoint returned `{"status":"ok"}`.
+- Ran the full suite against the disposable Compose PostgreSQL database. All 13 tests passed in 4.69 seconds, with the existing Starlette and AnyIO deprecation warning. The four added tests used mocked SDK clients or factories and covered payload filtering, UTC timestamps, default and custom host configuration, no-op behavior, initialization fallback, successful committed writes during capture failures, and graceful shutdown.
+- Automated verification used mocked clients or disabled analytics and sent no events to PostHog. Event delivery is best-effort through the SDK's in-memory queue, so abrupt termination or persistent delivery failures can lose events.
+
+## 2026-12-11
+
+- The user manually configured the PostHog project token in the Git-ignored `.env` file, restarted Docker Compose, performed actions in Pulse, and verified that the resulting events appeared in PostHog Cloud.

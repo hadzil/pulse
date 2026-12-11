@@ -7,6 +7,11 @@ from sqlalchemy.orm import Session
 from app.db import Base
 
 
+@pytest.fixture(autouse=True)
+def disable_external_analytics(monkeypatch):
+    monkeypatch.setenv("POSTHOG_PROJECT_API_KEY", "")
+
+
 @pytest.fixture
 def engine(tmp_path):
     url = os.getenv("PULSE_TEST_DATABASE_URL")

@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import logging
 import re
 
 from sqlalchemy import exists, select
@@ -6,6 +7,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models import ListShare, Task, TodoList, User
 from app.security import passwords, valid_password
+
+logger = logging.getLogger(__name__)
 
 
 class RuleError(Exception):
@@ -35,7 +38,12 @@ class Pulse:
 
     def _commit(self, event, user_id, **properties):
         self.db.commit()
-        self.analytics.record(event, user_id, occurred_at=datetime.now(timezone.utc), **properties)
+        try:
+            self.analytics.record(
+                event, user_id, occurred_at=datetime.now(timezone.utc), **properties
+            )
+        except Exception:
+            logger.warning("Analytics recording failed for %s.", event)
 
     def register(self, email, password):
         email = normalize_email(email)

@@ -6,10 +6,11 @@ from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import JSONResponse, RedirectResponse
 
-from app.analytics import NoopAnalytics
+from app.analytics import PostHogAnalytics, create_analytics
 from app.db import Base, make_engine
 from app.routes import router, templates
 from app.services import RuleError
@@ -21,15 +22,20 @@ def create_app(engine=None, analytics=None, session_secret=None):
     @asynccontextmanager
     async def lifespan(app):
         app.state.engine = engine if engine is not None else make_engine()
+        owned_analytics = None
         try:
             Base.metadata.create_all(app.state.engine)
+            if analytics is None:
+                owned_analytics = create_analytics()
+            app.state.analytics = analytics if analytics is not None else owned_analytics
             yield
         finally:
+            if isinstance(owned_analytics, PostHogAnalytics):
+                await run_in_threadpool(owned_analytics.shutdown)
             if engine is None:
                 app.state.engine.dispose()
 
     app = FastAPI(lifespan=lifespan)
-    app.state.analytics = analytics if analytics is not None else NoopAnalytics()
     app.add_middleware(
         SessionMiddleware,
         secret_key=secret,

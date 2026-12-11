@@ -21,6 +21,8 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:-local-development-only}
       SESSION_SECRET: ${SESSION_SECRET:-local-development-session-key-only}
       SESSION_HTTPS_ONLY: ${SESSION_HTTPS_ONLY:-false}
+      POSTHOG_PROJECT_API_KEY: ${POSTHOG_PROJECT_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://eu.i.posthog.com}
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
