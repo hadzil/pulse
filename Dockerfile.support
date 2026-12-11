@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS support
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates gh \
     && rm -rf /var/lib/apt/lists/*
@@ -10,3 +10,9 @@ COPY pulse_mcp ./pulse_mcp
 COPY pulse_github ./pulse_github
 COPY pulse_posthog ./pulse_posthog
 CMD ["python", "-m", "pulse_support"]
+
+FROM support AS discord
+COPY requirements-discord.txt ./
+RUN pip install --no-cache-dir -r requirements-discord.txt
+COPY pulse_discord ./pulse_discord
+CMD ["python", "-m", "pulse_discord"]
