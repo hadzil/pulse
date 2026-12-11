@@ -76,5 +76,49 @@ services:
     environment:
       POSTHOG_PERSONAL_API_KEY: ${POSTHOG_PERSONAL_API_KEY:-}
       POSTHOG_PROJECT_ID: ${POSTHOG_PROJECT_ID:-}
+  support-agent:
+    profiles: ["support"]
+    build: &support_build
+      context: .
+      dockerfile: Dockerfile.support
+    image: pulse-support:local
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+      SUPPORT_DB_HOST: db
+      SUPPORT_DB_NAME: pulse
+      SUPPORT_DB_PASSWORD: ${SUPPORT_DB_PASSWORD:-}
+      MCP_DB_HOST: db
+      MCP_DB_NAME: pulse
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:-}
+      PULSE_GITHUB_REPO: ${PULSE_GITHUB_REPO:-}
+      PULSE_GITHUB_TOKEN: ${PULSE_GITHUB_TOKEN:-}
+      POSTHOG_PERSONAL_API_KEY: ${POSTHOG_PERSONAL_API_KEY:-}
+      POSTHOG_PROJECT_ID: ${POSTHOG_PROJECT_ID:-}
+      SUPPORT_MAX_ROUNDS: ${SUPPORT_MAX_ROUNDS:-8}
+      SUPPORT_MAX_TOOL_CALLS: ${SUPPORT_MAX_TOOL_CALLS:-15}
+      SUPPORT_TIMEOUT_SECONDS: ${SUPPORT_TIMEOUT_SECONDS:-120}
+      SUPPORT_MAX_CONTEXT_TOKENS: ${SUPPORT_MAX_CONTEXT_TOKENS:-20000}
+      SUPPORT_TOTAL_INPUT_TOKENS: ${SUPPORT_TOTAL_INPUT_TOKENS:-100000}
+      SUPPORT_MAX_OUTPUT_TOKENS: ${SUPPORT_MAX_OUTPUT_TOKENS:-1024}
+      SUPPORT_TOTAL_OUTPUT_TOKENS: ${SUPPORT_TOTAL_OUTPUT_TOKENS:-8192}
+    depends_on:
+      db:
+        condition: service_healthy
+  support-provision:
+    profiles: ["support"]
+    build: *support_build
+    image: pulse-support:local
+    command: ["python", "-m", "pulse_support.provision"]
+    environment:
+      PGHOST: db
+      PGDATABASE: pulse
+      PGUSER: pulse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-local-development-only}
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:-}
+      SUPPORT_DB_PASSWORD: ${SUPPORT_DB_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
 volumes:
   pulse_data:
