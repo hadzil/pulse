@@ -81,8 +81,9 @@ services:
     build: &support_build
       context: .
       dockerfile: Dockerfile.support
+      target: support
     image: pulse-support:local
-    environment:
+    environment: &support_runtime
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
       SUPPORT_DB_HOST: db
@@ -102,6 +103,21 @@ services:
       SUPPORT_TOTAL_INPUT_TOKENS: ${SUPPORT_TOTAL_INPUT_TOKENS:-100000}
       SUPPORT_MAX_OUTPUT_TOKENS: ${SUPPORT_MAX_OUTPUT_TOKENS:-1024}
       SUPPORT_TOTAL_OUTPUT_TOKENS: ${SUPPORT_TOTAL_OUTPUT_TOKENS:-8192}
+    depends_on:
+      db:
+        condition: service_healthy
+  discord-bot:
+    profiles: ["discord"]
+    build:
+      context: .
+      dockerfile: Dockerfile.support
+      target: discord
+    image: pulse-discord:local
+    environment:
+      <<: *support_runtime
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_ALLOWED_GUILD_ID: ${DISCORD_ALLOWED_GUILD_ID:-}
+      DISCORD_MAX_CONCURRENCY: ${DISCORD_MAX_CONCURRENCY:-2}
     depends_on:
       db:
         condition: service_healthy

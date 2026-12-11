@@ -155,3 +155,15 @@ docker compose run -T --rm support-agent python -m pulse_support "Why did task c
 The default limits are 8 model rounds, 15 tool attempts, 120 seconds overall, an estimated 20,000 input tokens per request and 100,000 across the run, and 1,024 output tokens per round and 8,192 across the run. The corresponding `SUPPORT_*` environment settings are in `compose.yaml`. The agent counts serialized context conservatively and reconciles with provider-reported usage. The provider enforces the requested output cap. Citation IDs resolve to retrieved evidence, which is independently reviewable for whether it supports a claim.
 
 Trace records live in the separate `pulse_support_trace` schema. The CLI's login may insert investigation, tool attempt, and final answer rows. It cannot read or modify existing traces or app records. The reviewer can later receive separate read access. Support credentials are separate from schema-owner credentials. The GitHub subprocess receives only GitHub configuration and OS execution variables. The PostgreSQL MCP subprocess receives only its lookup connection configuration and the SDK's standard process variables. Compose runs the GitHub worker in its own process group for cancellation. Windows host execution can stop the worker, while a running `gh` child retains its own CLI timeout.
+
+## Optional Discord support bot
+
+The bot is intended for trusted support channels and threads. Anyone who can mention the bot in a channel it can read can ask about any Pulse account. Replies and citations are visible to everyone who can read the channel. Restrict its channel and thread permissions accordingly. Set `DISCORD_ALLOWED_GUILD_ID` in the ignored `.env` to restrict the bot to one server. An empty value permits any server the bot joins. Keep privileged Message Content Intent disabled. The bot uses guild and guild-message intents for explicit mentions.
+
+The bot uses the same support-agent settings and pre-provisioned roles as the CLI. Configure `DISCORD_BOT_TOKEN` in the ignored `.env`. The process permits one investigation per channel or thread and defaults to two concurrent investigations globally. Set `DISCORD_MAX_CONCURRENCY` to adjust the global limit. These limits apply to one bot process. The channel or thread ID determines the conversation UUID. Each mention starts a separate investigation without loading Discord history.
+
+```powershell
+docker compose --env-file .env.example build discord-bot
+```
+
+Once Discord and live OpenAI use are authorized, start the bot with `docker compose --profile discord up -d discord-bot` and mention it with a support question. The bot posts plain messages with mentions disabled. Long answers are split at line or word boundaries where possible. A single source URL longer than the message limit is sent across consecutive messages and must be reassembled to use it.
