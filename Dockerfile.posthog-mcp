@@ -1,0 +1,6 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements-mcp.txt .
+RUN pip install --no-cache-dir -r requirements-mcp.txt
+COPY pulse_posthog ./pulse_posthog
+CMD ["python", "-m", "pulse_posthog"]
