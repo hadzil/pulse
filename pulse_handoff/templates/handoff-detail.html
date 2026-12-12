@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/">Review history</a></p>
+<h1>Review {{ record.review_id }}</h1>
+<h2>Original question</h2>
+<p>{{ record.question }}</p>
+<h2>Original answer</h2>
+{% for paragraph in record.answer.split('\n\n') %}<p>{{ paragraph }}</p>{% endfor %}
+{% if record.original_truncated %}<p>Original text was limited for display.</p>{% endif %}
+<h2>Verdict · {{ record.verdict }}</h2>
+<p>{{ record.explanation or "No explanation recorded." }}</p>
+{% if record.claims is none %}
+<p>Claim details are unavailable or exceed the display limit.</p>
+{% else %}
+  {% for claim in record.claims[:12] %}
+    <p>Claim {{ claim.claim_id }} · Original {{ claim.original }} · Fresh {{ claim.fresh }}<br>
+    {{ claim.explanation }}</p>
+  {% endfor %}
+{% endif %}
+{% if record.correction_id %}
+  <h2>Correction · {{ record.correction_status }}</h2>
+  <p>{{ record.correction_id }}</p>
+  <blockquote>{{ record.correction }}</blockquote>
+  {% if record.operator_id %}<p>{{ record.operator_id }} · {{ record.decided_at }}</p>{% endif %}
+{% endif %}
+{% for heading, (rows, limited) in groups %}
+  <h2>{{ heading }}</h2>
+  <ul>
+  {% for evidence_id, label, link in rows %}
+    <li>{{ evidence_id }} · {% if link %}<a href="{{ link }}">{{ label }}</a>{% else %}{{ label }}{% endif %}</li>
+  {% else %}
+    <li>No citations to display.</li>
+  {% endfor %}
+  </ul>
+  {% if limited %}<p>Citations are unavailable or exceed the display limit.</p>{% endif %}
+{% endfor %}
+{% endblock %}

@@ -187,3 +187,25 @@ docker compose run -T --rm reviewer python -m pulse_reviewer work --job <review-
 If the attempt reports `retry_scheduled`, wait for the backoff and repeat the same command with the same review ID. The persistent worker can process pending manual jobs serially. Set `REVIEWER_AUTOMATIC=true` before starting that worker only if you intend to discover every completed investigation, including the backlog. A targeted `--job` always disables automatic processing. Run a single worker process for serial execution across the queue. Multiple processes can safely claim distinct jobs but each has its own concurrency of one.
 
 Each claim leases the job for the configured deadline plus time for database operations. A lost lease permits another attempt, up to three. A stale claim cannot finalize a result. Retries can repeat provider or tool calls. Each job has at most one final verdict and one pending correction. The reviewer cannot update original records or approve, edit, or publish a correction.
+
+## Local review dashboard and human decisions
+
+After provisioning the support and reviewer schemas, set distinct `HANDOFF_DASHBOARD_PASSWORD` and `HANDOFF_OPERATOR_PASSWORD` values in the ignored `.env`. The default operator login is `pulse_review_operator`. An individual operator can use a separate login such as `pulse_review_operator_alex` by setting `HANDOFF_OPERATOR_USER` and provisioning with a distinct password. Use the same login when running the CLI.
+
+```powershell
+docker compose build review-dashboard review-handoff-provision
+docker compose run --rm review-handoff-provision
+docker compose up -d review-dashboard
+```
+
+Open `http://127.0.0.1:8081/` on the local machine. The dashboard renders stored history with a view-only PostgreSQL login. The loopback port assumes a trusted local machine and Docker network. Anyone who can reach the dashboard on that machine can read the exposed review history.
+
+Use the correction UUID shown in the dashboard as the last CLI argument.
+
+```powershell
+docker compose run --rm review-operator inspect CORRECTION_ID
+docker compose run --rm review-operator approve CORRECTION_ID
+docker compose run --rm review-operator reject CORRECTION_ID
+```
+
+The CLI shows the stored draft and citations before asking for the exact action and UUID. PostgreSQL attributes the decision to the authenticated login, sets its timestamp, and permits one append-only decision per draft. The reviewer, support agent, and dashboard have no permission to record decisions. Someone with direct access to an operator login can record a decision outside the CLI, so keep operator credentials private. Approval records are local and do not publish replies.
