@@ -167,3 +167,23 @@ docker compose --env-file .env.example build discord-bot
 ```
 
 Once Discord and live OpenAI use are authorized, start the bot with `docker compose --profile discord up -d discord-bot` and mention it with a support question. The bot posts plain messages with mentions disabled. Long answers are split at line or word boundaries where possible. A single source URL longer than the message limit is sent across consecutive messages and must be reassembled to use it.
+
+## Optional local reviewer
+
+The reviewer reads completed support traces and stores independent reviews in `pulse_review`. Configure a dedicated `REVIEWER_DB_PASSWORD`. Set `REVIEWER_MCP_DB_PASSWORD` to provision the optional separate view-only reader for fresh account lookups. The reviewer can also use its own `REVIEWER_OPENAI_API_KEY`, `REVIEWER_GITHUB_TOKEN`, and `REVIEWER_POSTHOG_PERSONAL_API_KEY`. Use the existing configured repository and PostHog project with separately scoped read-only credentials. Provision after the support trace schema exists.
+
+```powershell
+docker compose build reviewer
+docker compose run -T --rm reviewer-provision
+docker compose run -T --rm reviewer python -m pulse_reviewer enqueue <investigation-id>
+```
+
+Enqueue prints a review ID and makes no model request. Once live verification is authorized, run only that job using the returned ID.
+
+```powershell
+docker compose run -T --rm reviewer python -m pulse_reviewer work --job <review-id>
+```
+
+If the attempt reports `retry_scheduled`, wait for the backoff and repeat the same command with the same review ID. The persistent worker can process pending manual jobs serially. Set `REVIEWER_AUTOMATIC=true` before starting that worker only if you intend to discover every completed investigation, including the backlog. A targeted `--job` always disables automatic processing. Run a single worker process for serial execution across the queue. Multiple processes can safely claim distinct jobs but each has its own concurrency of one.
+
+Each claim leases the job for the configured deadline plus time for database operations. A lost lease permits another attempt, up to three. A stale claim cannot finalize a result. Retries can repeat provider or tool calls. Each job has at most one final verdict and one pending correction. The reviewer cannot update original records or approve, edit, or publish a correction.

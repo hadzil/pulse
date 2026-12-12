@@ -136,5 +136,48 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  reviewer:
+    profiles: ["reviewer"]
+    build: &reviewer_build
+      context: .
+      dockerfile: Dockerfile.support
+      target: reviewer
+    image: pulse-reviewer:local
+    environment:
+      REVIEWER_DB_HOST: db
+      REVIEWER_DB_NAME: pulse
+      REVIEWER_DB_PASSWORD: ${REVIEWER_DB_PASSWORD:-}
+      REVIEWER_OPENAI_API_KEY: ${REVIEWER_OPENAI_API_KEY:-}
+      REVIEWER_OPENAI_MODEL: ${REVIEWER_OPENAI_MODEL:-gpt-4.1-mini}
+      REVIEWER_AUTOMATIC: ${REVIEWER_AUTOMATIC:-false}
+      REVIEWER_TIMEOUT_SECONDS: ${REVIEWER_TIMEOUT_SECONDS:-120}
+      MCP_DB_HOST: db
+      MCP_DB_NAME: pulse
+      MCP_DB_USER: pulse_reviewer_mcp
+      MCP_DB_PASSWORD: ${REVIEWER_MCP_DB_PASSWORD:-}
+      PULSE_GITHUB_REPO: ${PULSE_GITHUB_REPO:-}
+      PULSE_GITHUB_TOKEN: ${REVIEWER_GITHUB_TOKEN:-}
+      POSTHOG_PERSONAL_API_KEY: ${REVIEWER_POSTHOG_PERSONAL_API_KEY:-}
+      POSTHOG_PROJECT_ID: ${POSTHOG_PROJECT_ID:-}
+    depends_on:
+      db:
+        condition: service_healthy
+  reviewer-provision:
+    profiles: ["reviewer"]
+    build: *reviewer_build
+    image: pulse-reviewer:local
+    command: ["python", "-m", "pulse_reviewer.provision"]
+    environment:
+      PGHOST: db
+      PGDATABASE: pulse
+      PGUSER: pulse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-local-development-only}
+      REVIEWER_DB_PASSWORD: ${REVIEWER_DB_PASSWORD:-}
+      REVIEWER_MCP_DB_PASSWORD: ${REVIEWER_MCP_DB_PASSWORD:-}
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:-}
+      SUPPORT_DB_PASSWORD: ${SUPPORT_DB_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
 volumes:
   pulse_data:
