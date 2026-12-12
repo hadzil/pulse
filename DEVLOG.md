@@ -362,3 +362,9 @@
 - The final PostgreSQL run passed 133 tests. The guarded GPT-4.1-mini verification returned incorrect for November 12 with pending draft `f0a53093-fcf9-4ad8-ba85-5f2b1abefe73`, correct for Alice, and inconclusive for revenue. Automatic discovery stayed disabled and the original investigations and prior review records matched their preflight fingerprints.
 - The verification covered three targeted cases. Semantic assessments still depend on the model, ambiguous or incomplete evidence can produce an inconclusive review, and the pending draft relies on the investigation for its exact date. Approval and publication remain future work.
 - The staged-file audit found no matches to configured secret values. Its only credential-pattern match was an unchanged synthetic test fixture. The runtime environment file and local verification overlays are ignored and excluded from the feature commit.
+
+### Manual correction approval verification
+
+- The operator inspected the stored correction and its supporting citations through the CLI. An invalid confirmation was rejected. The operator then entered the exact approval action and correction UUID to record the decision.
+- The localhost dashboard displayed the approved correction with the PostgreSQL-generated operator attribution and timestamp. The original answer and earlier reviews were preserved. A read-only database check confirmed the approved status, populated operator and timestamp, the linked original answer, the unchanged reviewer verdict of incorrect, and seven review entries for the investigation.
+- The Git index was empty. The audit covered the pending tracked and untracked project files and found no credential-pattern matches, matches to the configured secrets checked, or temporary files. Git ignores the local environment file and verification overlays. No implementation changes, commits, or pushes were made during this verification.

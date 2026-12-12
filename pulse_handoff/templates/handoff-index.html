@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Review history</h1>
+{% for record in records %}
+  <p><a href="/reviews/{{ record.review_id }}">{{ record.question }}{% if record.question_truncated %}…{% endif %}</a>
+  <br>{{ record.verdict }} · {{ record.finished_at }}</p>
+{% else %}
+  <p>No completed reviews on this page.</p>
+{% endfor %}
+{% if page > 1 %}<a href="/?page={{ page - 1 }}">Previous</a>{% endif %}
+{% if next_page %}<a href="/?page={{ page + 1 }}">Next</a>{% endif %}
+{% endblock %}

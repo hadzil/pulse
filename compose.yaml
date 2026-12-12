@@ -179,5 +179,53 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  review-dashboard:
+    profiles: ["review-dashboard"]
+    build: &handoff_build
+      context: .
+      dockerfile: Dockerfile.handoff
+      target: handoff
+    image: pulse-review-handoff:local
+    environment:
+      HANDOFF_DB_HOST: db
+      HANDOFF_DB_NAME: pulse
+      HANDOFF_DASHBOARD_PASSWORD: ${HANDOFF_DASHBOARD_PASSWORD:-}
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      db:
+        condition: service_healthy
+  review-operator:
+    profiles: ["review-dashboard"]
+    build: *handoff_build
+    image: pulse-review-handoff:local
+    entrypoint: ["python", "-m", "pulse_handoff.cli"]
+    command: ["--help"]
+    environment:
+      HANDOFF_DB_HOST: db
+      HANDOFF_DB_NAME: pulse
+      HANDOFF_OPERATOR_USER: ${HANDOFF_OPERATOR_USER:-pulse_review_operator}
+      HANDOFF_OPERATOR_PASSWORD: ${HANDOFF_OPERATOR_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
+  review-handoff-provision:
+    profiles: ["review-dashboard"]
+    build:
+      context: .
+      dockerfile: Dockerfile.handoff
+      target: provision
+    image: pulse-review-handoff-provision:local
+    environment:
+      PGHOST: db
+      PGDATABASE: pulse
+      PGUSER: pulse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-local-development-only}
+      HANDOFF_DASHBOARD_PASSWORD: ${HANDOFF_DASHBOARD_PASSWORD:-}
+      HANDOFF_OPERATOR_USER: ${HANDOFF_OPERATOR_USER:-pulse_review_operator}
+      HANDOFF_OPERATOR_PASSWORD: ${HANDOFF_OPERATOR_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
 volumes:
   pulse_data:
