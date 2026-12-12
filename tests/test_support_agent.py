@@ -243,7 +243,8 @@ def test_model_projection_clipping_marks_evidence_incomplete():
     assert outcome["qualified"]
 
 
-def test_openai_responses_provider_uses_native_tools_and_store_false():
+@pytest.mark.parametrize("require_tool", [False, True])
+def test_openai_responses_provider_uses_native_tools_and_store_false(require_tool):
     requests = []
 
     async def handle(request):
@@ -266,7 +267,7 @@ def test_openai_responses_provider_uses_native_tools_and_store_false():
                                   "gpt-4.1-mini")
         try:
             response = await provider.respond(INSTRUCTIONS, [{"role": "user", "content": "Check Alice"}],
-                                               tools.TOOLS, 1_024)
+                                               tools.TOOLS, 1_024, require_tool=require_tool)
             assert response.calls[0].name == "get_user_account"
             assert response.input_tokens == 40
         finally:
@@ -274,6 +275,7 @@ def test_openai_responses_provider_uses_native_tools_and_store_false():
 
     asyncio.run(check())
     assert requests[0]["store"] is False
+    assert requests[0]["tool_choice"] == ("required" if require_tool else "auto")
     assert requests[0]["truncation"] == "disabled"
     assert all(tool["type"] == "function" and tool["strict"] for tool in requests[0]["tools"])
     assert "reasoning" not in requests[0] and "include" not in requests[0]

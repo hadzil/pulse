@@ -139,9 +139,9 @@ class OpenAIProvider:
         self.model = model
 
     @classmethod
-    def from_env(cls):
-        key = os.getenv("OPENAI_API_KEY", "").strip()
-        model = os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
+    def from_env(cls, *, key_env="OPENAI_API_KEY", model_env="OPENAI_MODEL"):
+        key = os.getenv(key_env, "").strip()
+        model = os.getenv(model_env, "gpt-4.1-mini").strip()
         if not key or not re.fullmatch(r"[a-zA-Z0-9._-]{1,80}", model):
             raise ProviderError("OpenAI provider configuration is missing or invalid.")
         return cls(AsyncOpenAI(
@@ -154,15 +154,16 @@ class OpenAIProvider:
     async def close(self):
         await self.client.close()
 
-    async def respond(self, instructions, messages, tools, max_output_tokens):
+    async def respond(self, instructions, messages, tools, max_output_tokens, *, schema=FINAL_SCHEMA,
+                      require_tool=False):
         marker = private_mcp_logs.set(True)
         diagnostic = None
         try:
             response = await self.client.responses.create(
                 model=self.model, instructions=instructions, input=messages,
-                tools=tools, tool_choice="auto" if tools else "none",
+                tools=tools, tool_choice=("required" if require_tool else "auto") if tools else "none",
                 store=False, truncation="disabled", max_output_tokens=max_output_tokens,
-                text={"format": FINAL_SCHEMA},
+                text={"format": schema},
             )
         except Exception as error:
             diagnostic = safe_provider_diagnostic(error)

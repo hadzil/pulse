@@ -15,7 +15,7 @@ class Limits:
     total_output_tokens: int = 8_192
 
     @classmethod
-    def from_env(cls):
+    def from_env(cls, prefix="SUPPORT"):
         names = {
             "rounds": "SUPPORT_MAX_ROUNDS",
             "tool_calls": "SUPPORT_MAX_TOOL_CALLS",
@@ -27,7 +27,7 @@ class Limits:
         }
         defaults = cls()
         try:
-            values = {field: int(os.getenv(name) or getattr(defaults, field))
+            values = {field: int(os.getenv(name.replace("SUPPORT", prefix, 1)) or getattr(defaults, field))
                       for field, name in names.items()}
         except ValueError:
             values = {}

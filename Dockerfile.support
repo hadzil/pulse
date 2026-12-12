@@ -16,3 +16,7 @@ COPY requirements-discord.txt ./
 RUN pip install --no-cache-dir -r requirements-discord.txt
 COPY pulse_discord ./pulse_discord
 CMD ["python", "-m", "pulse_discord"]
+
+FROM support AS reviewer
+COPY pulse_reviewer ./pulse_reviewer
+CMD ["python", "-m", "pulse_reviewer", "work"]

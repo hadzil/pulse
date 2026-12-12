@@ -37,29 +37,68 @@ def _read_answer(text):
     return value
 
 
-def _context_estimate(messages, schemas):
+def _context_estimate(messages, schemas, instructions=INSTRUCTIONS, schema=FINAL_SCHEMA):
     # UTF-8 bytes conservatively bound ordinary text tokenization. Reserve room
     # for the provider's message framing and tool/schema formatting.
-    return len(json_text([INSTRUCTIONS, messages, schemas, FINAL_SCHEMA]).encode()) + 512 + 32 * len(messages)
+    return len(json_text([instructions, messages, schemas, schema]).encode()) + 512 + 32 * len(messages)
 
 
 async def investigate(question, provider, run_tool, store, redactor, limits, *,
                       conversation_id=None, repository=""):
+    return await run_investigation(question, provider, run_tool, store, redactor, limits,
+                                   conversation_id=conversation_id, repository=repository)
+
+
+async def run_investigation(question, provider, run_tool, store, redactor, limits, *,
+                            conversation_id=None, repository="", review=None):
     loop = asyncio.get_running_loop()
     deadline = loop.time() + limits.seconds
     work_deadline = deadline - min(5, limits.seconds * 0.2)
     investigation_id = uuid4()
     conversation_id = conversation_id or uuid4()
     question = redactor.text(question).strip()[:4_000]
-    registry = EvidenceRegistry(redactor, repository)
-    history = [{"role": "user", "content": question}]
+    registry = EvidenceRegistry(redactor, repository, prefix="fresh:" if review else "")
+    instructions, schema = (review.instructions, review.schema) if review else (INSTRUCTIONS, FINAL_SCHEMA)
+    history = [{"role": "user", "content": review.input if review else question}]
     seen = set()
     answer = None
     pending = None
     reason = None
     started = False
     had_failure = False
+    require_tool = False
     rounds = attempts = input_used = output_used = 0
+    provider_input = provider_output = 0
+
+    async def ask(prompt, messages, schemas, output_schema, *, require=False):
+        nonlocal rounds, input_used, output_used, reason, provider_input, provider_output
+        if rounds >= limits.rounds:
+            reason = "round_limit"
+            return None
+        estimate = _context_estimate(messages, schemas, prompt, output_schema)
+        output_limit = min(limits.round_output_tokens, limits.total_output_tokens - output_used)
+        if estimate > limits.context_tokens or input_used + estimate > limits.total_input_tokens:
+            reason = "input_limit"
+            return None
+        if output_limit < 16:
+            reason = "output_limit"
+            return None
+        rounds += 1
+        options = {"schema": output_schema} if review else {}
+        if require:
+            options["require_tool"] = True
+        reply = await provider.respond(prompt, list(messages), schemas, output_limit, **options)
+        provider_input += reply.input_tokens
+        provider_output += reply.output_tokens
+        input_used += max(estimate, reply.input_tokens)
+        output_used += reply.output_tokens if reply.output_tokens > 0 else output_limit
+        if reply.input_tokens > limits.context_tokens or input_used > limits.total_input_tokens:
+            reason = "input_limit"
+            return None
+        if reply.incomplete or reply.output_tokens > output_limit:
+            reason = "output_limit"
+            return None
+        return reply
 
     try:
         async with asyncio.timeout_at(work_deadline):
@@ -70,33 +109,34 @@ async def investigate(question, provider, run_tool, store, redactor, limits, *,
             started = True
             if not question:
                 reason = "empty_question"
-            for round_number in range(1, limits.rounds + 1):
+            retrieval_rounds = limits.rounds - review.reserved_rounds if review else limits.rounds
+            if review and retrieval_rounds <= 0:
+                reason = "round_limit"
+            for round_number in range(1, retrieval_rounds + 1):
                 if reason and reason != "tool_limit":
                     break
-                schemas = TOOLS if round_number < limits.rounds and attempts < limits.tool_calls else []
-                estimate = _context_estimate(history, schemas)
-                output_limit = min(limits.round_output_tokens, limits.total_output_tokens - output_used)
-                if estimate > limits.context_tokens or input_used + estimate > limits.total_input_tokens:
-                    reason = "input_limit"
-                    break
-                if output_limit < 16:
-                    reason = "output_limit"
-                    break
-                rounds += 1
-                reply = await provider.respond(INSTRUCTIONS, list(history), schemas, output_limit)
-                input_used += max(estimate, reply.input_tokens)
-                output_used += reply.output_tokens if reply.output_tokens > 0 else output_limit
-                if reply.input_tokens > limits.context_tokens or input_used > limits.total_input_tokens:
-                    reason = "input_limit"
-                    break
-                if reply.incomplete or reply.output_tokens > output_limit:
-                    reason = "output_limit"
+                schemas = TOOLS if round_number < retrieval_rounds and attempts < limits.tool_calls else []
+                reply = await ask(instructions, history, schemas, schema, require=require_tool)
+                if reply is None:
                     break
                 if not reply.calls:
-                    answer = _read_answer(reply.text)
+                    answer = review.parse(reply.text, schema) if review else _read_answer(reply.text)
                     if answer is None:
                         reason = "invalid_answer"
+                    elif review and review.needs_fresh_evidence(answer, registry):
+                        if not require_tool and review.recovery is None and round_number + 1 < retrieval_rounds \
+                                and attempts < limits.tool_calls:
+                            review.recovery = {"premature_round": round_number, "tool_required_round": round_number + 1}
+                            history.append({
+                                "role": "user",
+                                "content": "Fresh evidence is required for a definitive verdict. "
+                                           "Use a relevant tool now. Original evidence is not fresh evidence.",
+                            })
+                            require_tool = True
+                            continue
+                        reason = "fresh_recovery_exhausted" if review.recovery else "fresh_evidence_required"
                     break
+                require_tool = False
                 if not schemas:
                     reason = reason or "round_limit"
                     break
@@ -126,7 +166,8 @@ async def investigate(question, provider, run_tool, store, redactor, limits, *,
                         if not isinstance(result, dict) or result.get("error"):
                             raise ToolError("tool_failed")
                         evidence = registry.prepare(name, arguments, result)
-                        model_data = registry.model_data(evidence)
+                        model_data = (review.model_data(registry, evidence) if review
+                                      else registry.model_data(evidence))
                         evidence["model_truncated"] = model_data["truncated"]
                         pending["evidence"] = evidence
                     except ToolError as error:
@@ -156,6 +197,10 @@ async def investigate(question, provider, run_tool, store, redactor, limits, *,
                 history.extend(call_items + outputs)
                 if attempts >= limits.tool_calls:
                     reason = "tool_limit"
+            if review and had_failure and reason is None:
+                reason = "tool_failed"
+            if review and reason is None:
+                answer = await review.assess(answer, registry, ask)
     except TimeoutError:
         reason = "timeout"
     except ProviderError:
@@ -165,13 +210,15 @@ async def investigate(question, provider, run_tool, store, redactor, limits, *,
 
     if had_failure and reason is None:
         reason = "tool_failed"
-    outcome = registry.render(answer, reason)
+    outcome = review.render(answer, registry, reason) if review else registry.render(answer, reason)
     outcome.update({
         "investigation_id": investigation_id, "conversation_id": conversation_id,
         "finished_at": utc_now(), "stop_reason": reason, "trace_complete": False,
         "usage": {"rounds": rounds, "tool_calls": attempts,
                   "charged_input_budget": input_used, "output_tokens": output_used},
     })
+    if review:
+        outcome["usage"].update(provider_input_tokens=provider_input, provider_output_tokens=provider_output)
     if started:
         try:
             async with asyncio.timeout_at(deadline):

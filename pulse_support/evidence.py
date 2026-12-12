@@ -11,6 +11,7 @@ SECRET_SETTINGS = (
     "OPENAI_API_KEY", "MCP_DB_PASSWORD", "SUPPORT_DB_PASSWORD", "PULSE_GITHUB_TOKEN",
     "POSTHOG_PERSONAL_API_KEY", "POSTHOG_PROJECT_API_KEY", "POSTGRES_PASSWORD",
     "PGPASSWORD", "SESSION_SECRET", "DISCORD_BOT_TOKEN",
+    "REVIEWER_OPENAI_API_KEY", "REVIEWER_DB_PASSWORD",
 )
 SECRET_TEXT = re.compile(
     r"(?i)\b(?:sk-[A-Za-z0-9_-]{8,}|ph[csx]_[A-Za-z0-9_-]+|"
@@ -115,17 +116,18 @@ def source_refs(tool, result, repo):
 
 
 class EvidenceRegistry:
-    def __init__(self, redactor, repo=""):
+    def __init__(self, redactor, repo="", *, prefix=""):
         self.redactor = redactor
         self.repo = repo
         self.entries = {}
+        self.prefix = prefix
 
     def prepare(self, name, args, result):
         cleaned = self.redactor.clean(result)
         sources = source_refs(name, cleaned, self.repo)
         safe_result, clipped = bounded(cleaned, EVIDENCE_BYTES)
         return {
-            "evidence_id": f"E{len(self.entries) + 1}", "tool": name, "arguments": args,
+            "evidence_id": f"{self.prefix}E{len(self.entries) + 1}", "tool": name, "arguments": args,
             "result": safe_result, "sources": sources, "retrieved_at": utc_now().isoformat(),
             "truncated": clipped or any(cleaned.get(key) is True for key in
                                         ("truncated", "files_truncated", "diff_truncated")),
