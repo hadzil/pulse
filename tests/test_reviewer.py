@@ -9,11 +9,11 @@ from psycopg.types.json import Jsonb
 import pytest
 
 from pulse_reviewer.provision import provision
-from pulse_reviewer.review import Review
+from pulse_reviewer.review import QUALIFICATION, Review, extract_claims
 from pulse_reviewer.storage import ReviewStore
 from pulse_reviewer.worker import run_one
 from pulse_support.config import Limits
-from pulse_support.evidence import EvidenceRegistry, Redactor, json_text
+from pulse_support.evidence import NO_ANSWER, EvidenceRegistry, Redactor, json_text
 from pulse_support.provider import ModelRound, ToolCall
 from pulse_support.provision import provision as provision_support
 from pulse_support.tools import GITHUB_ENV, MCP_ENV
@@ -22,6 +22,11 @@ from pulse_support.tools import GITHUB_ENV, MCP_ENV
 ARGS = {"email": "alice@example.com"}
 SOURCES = [{"type": "postgresql", "relation": "pulse_support.accounts", "user_id": 1}]
 LOOKUP = {"exists": True, "plan": "free", "sources": SOURCES}
+
+
+def test_fallback_messages_are_not_reviewable_claims():
+    assert list(extract_claims(NO_ANSWER)) == []
+    assert list(extract_claims(QUALIFICATION)) == []
 
 
 def original():
@@ -66,9 +71,24 @@ def test_review_definitive_with_original_and_fresh_citations(verdict):
     assert bool(report["correction"]) == (verdict == "incorrect")
 
 
+def test_large_uncited_attempt_does_not_consume_original_preview_budget():
+    trace = original()
+    trace["attempts"].append({**trace["attempts"][0], "evidence_id": "E2",
+                              "result": {"data": "x" * 11_000}})
+    saved = deepcopy(trace)
+    review = Review(trace, Redactor())
+    preview = json.loads(review.input)
+    assert trace == saved
+    assert not review.incomplete
+    assert not preview["input_truncated"]
+    assert preview["original_trace"]["attempts"] == [review.original["original:E1"]]
+    assert review.render(decision(), evidence(), None)["verdict"] == "incorrect"
+
+
 @pytest.mark.parametrize("problem", [
     "unknown_citation", "missing_fresh", "wrong_account", "truncated_fresh", "truncated_original",
     "model_truncated_original", "missing_original", "omitted", "context_preview", "source_changed",
+    "mismatched_sources", "missing_citation",
     "no_claim_coverage", "invalid_correction", "input_limit", "original_supported_at_retrieval",
 ])
 def test_inconclusive_when_evidence_or_review_is_inadequate(problem):
@@ -86,6 +106,10 @@ def test_inconclusive_when_evidence_or_review_is_inadequate(problem):
         trace["attempts"][0][problem.removesuffix("_original")] = True
     elif problem == "missing_original":
         trace["attempts"].clear()
+    elif problem == "mismatched_sources":
+        trace["attempts"][0]["sources"] = [{"user_id": 2}]
+    elif problem == "missing_citation":
+        trace["citations"].clear()
     elif problem == "omitted":
         trace["attempts_omitted"] = True
     elif problem == "context_preview":
@@ -100,7 +124,12 @@ def test_inconclusive_when_evidence_or_review_is_inadequate(problem):
         answer["correction_ids"] = ["original:E1"]
     elif problem == "input_limit":
         reason = "input_limit"
-    outcome = Review(trace, Redactor()).render(answer, registry, reason)
+    review = Review(trace, Redactor())
+    outcome = review.render(answer, registry, reason)
+    if problem in {"missing_original", "truncated_original", "model_truncated_original",
+                   "mismatched_sources", "missing_citation", "context_preview"}:
+        assert outcome["validation"] == "incomplete_original"
+        assert json.loads(review.input)["input_truncated"] == (problem == "context_preview")
     assert outcome["verdict"] == "inconclusive"
     assert outcome["correction"] == ""
 
@@ -398,7 +427,7 @@ def test_original_ids_are_namespaced_in_every_reviewer_input_field():
     assert "[E1]" not in payload["answer"] and "[E2]" not in payload["answer"]
     assert set(payload["citations"]) == {"original:E1", "original:E2"}
     assert [attempt["evidence_id"] for attempt in payload["attempts"]] == [
-        "original:E1", "original:E2", None,
+        "original:E1", "original:E2",
     ]
     assert payload["claims"] == [
         {"claim_id": 1, "text": "Alice is on the paid plan.",
@@ -540,6 +569,9 @@ def test_staged_review_isolates_each_claim_and_uses_shared_budget(reviewer_db, f
     class MixedModel(FixtureModel):
         async def respond(self, instructions, messages, tools, max_output_tokens, *, schema):
             stage = schema["name"]
+            assert "Current UTC date:" in instructions
+            assert "2026-11-05 inclusive to 2026-12-01 exclusive" in instructions
+            assert "Preserve explicit dates" in instructions
             stages.append(stage)
             if stage != "review_claim":
                 return await super().respond(instructions, messages, tools, max_output_tokens, schema=schema)

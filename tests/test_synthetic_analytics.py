@@ -3,7 +3,14 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from uuid import UUID
 
-from scripts.synthetic_analytics import DATASET, EVENT_TYPES, generate_events, main, upload
+from pulse_posthog import dataset
+from scripts.synthetic_analytics import DATASET, END, EVENT_TYPES, START, generate_events, main, upload
+
+
+def test_analytics_metadata_matches_generator():
+    assert dataset.DATASET == DATASET
+    assert dataset.START == START.date()
+    assert dataset.END_EXCLUSIVE == END.date() + timedelta(days=1)
 
 
 def test_dataset_is_reproducible_and_matches_daily_release_history():

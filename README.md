@@ -32,7 +32,7 @@ Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The default setup requires 
 
 ## Verification
 
-- 142 PostgreSQL tests passed from a clean clone of the public repository.
+- 174 tests passed against an isolated PostgreSQL database.
 - 5,854 synthetic PostHog events matched a simulated analytics regression and recovery.
 - Support, Discord, and reviewer workflows were verified live.
 - The public deployment and GitHub Actions deployment workflow were verified.

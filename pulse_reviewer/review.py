@@ -6,7 +6,7 @@ import re
 from jsonschema import Draft202012Validator
 
 from pulse_reviewer.comparisons import compare_daily_counts
-from pulse_support.evidence import LINK, MODEL_EVIDENCE_BYTES, bounded, json_text
+from pulse_support.evidence import LINK, MODEL_EVIDENCE_BYTES, NO_ANSWER, bounded, json_text
 from pulse_support.tools import DATABASE_NAMES
 
 
@@ -71,7 +71,7 @@ PROPOSAL_BYTES = 8_192
 def extract_claims(body):
     """Keep verbatim sentence spans and inherit citations from each paragraph."""
     for paragraph in body.split("\n\n"):
-        if not paragraph or paragraph == QUALIFICATION:
+        if not paragraph or paragraph in (QUALIFICATION, NO_ANSWER):
             continue
         citations = {"original:" + item for item in CITATION.findall(paragraph)}
         text = TRAILING_CITATIONS.sub("", paragraph.removesuffix(" (Evidence is incomplete.)"))
@@ -163,8 +163,8 @@ class Review:
             for key, (paragraph, ids) in self.claims.items()
         ]
         trace["original_evidence_incomplete"] = self.incomplete
-        # Keep cited results ahead of exploratory attempts when building a preview.
-        trace["attempts"].sort(key=lambda item: item["evidence_id"] not in cited)
+        # Reserve the preview budget for cited evidence only.
+        trace["attempts"] = [item for item in trace["attempts"] if item["evidence_id"] in cited]
         payload, clipped = bounded(trace, 10_000)
         self.incomplete |= clipped
         self.input = json_text({"original_trace": payload, "input_truncated": clipped})

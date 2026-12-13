@@ -13,6 +13,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from pulse_posthog.client import DATASET, EVENT_NAMES, connect_posthog
+from pulse_posthog.dataset import START, END_EXCLUSIVE
 from pulse_support.evidence import json_text
 
 
@@ -55,7 +56,9 @@ TOOLS = [
               {"path": {"type": "string"}, "ref": {"type": "string"}}),
     _function("posthog_event_counts",
               "Count known Pulse events in a UTC date range with an exclusive end. "
-              "Set daily for a breakdown or synthetic_only for the November synthetic dataset.",
+              "Set daily for a breakdown. With synthetic_only=true the dataset spans "
+              f"[{START}, {END_EXCLUSIVE}) UTC. These bounds do not guarantee complete telemetry. "
+              "With synthetic_only=false coverage is unknown.",
               {"start": {"type": "string"}, "end": {"type": "string"},
                "events": {"type": "array", "items": {"type": "string", "enum": sorted(EVENT_NAMES)}},
                "daily": {"type": "boolean"}, "synthetic_only": {"type": "boolean"}}),

@@ -2,6 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import replace
+from datetime import datetime, timezone
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -13,7 +14,7 @@ import pytest
 from pulse_support import tools
 from pulse_support.config import Limits
 from pulse_support.evidence import Redactor, bounded, json_text
-from pulse_support.orchestrator import INSTRUCTIONS, _context_estimate, investigate
+from pulse_support.orchestrator import INSTRUCTIONS, _context_estimate, _temporal_context, investigate
 from pulse_support.provider import ModelRound, OpenAIProvider, ProviderError, ToolCall
 
 
@@ -43,8 +44,10 @@ class Model:
     def __init__(self, replies):
         self.replies = iter(replies)
         self.requests = []
+        self.required = []
 
-    async def respond(self, instructions, messages, schemas, max_output_tokens):
+    async def respond(self, instructions, messages, schemas, max_output_tokens, *, require_tool=False):
+        self.required.append(require_tool)
         self.requests.append((instructions, deepcopy(messages), deepcopy(schemas), max_output_tokens))
         return next(self.replies)
 
@@ -72,6 +75,117 @@ def simulate(replies, runner=None, limits=None, question="How does Pulse work?")
     outcome = asyncio.run(investigate(question, model, runner, store, Redactor(SECRETS),
                                       limits or Limits(), repository=REPO))
     return outcome, model, store, runner
+
+
+def counts(year, call_id="query"):
+    return ModelRound(calls=(call("posthog_event_counts", {
+        "start": f"{year}-11-06", "end": f"{year}-11-08", "events": ["signed_up"],
+        "daily": False, "synthetic_only": True,
+    }, call_id),))
+
+
+def analytics(rows=""):
+    return {"source": {"endpoint": "https://mcp.posthog.com/mcp", "project_id": 42,
+                       "tool": "execute-sql"},
+            "data": ["event|event_count" + rows], "truncated": False}
+
+
+def test_system_date_refreshes_between_investigations(monkeypatch):
+    for day in (8, 9):
+        now = datetime(2031, 3, day, tzinfo=timezone.utc)
+        monkeypatch.setattr("pulse_support.orchestrator.utc_now", lambda: now)
+        _, model, _, _ = simulate([answer()])
+        instructions = model.requests[0][0]
+        assert f"Current UTC date: {now.date()}" in instructions
+        assert "2026-11-05 inclusive to 2026-12-01 exclusive" in instructions
+
+
+def test_ambiguous_year_recovery_uses_context_and_ignores_uncited_empty_query():
+    runner = AsyncMock(side_effect=[analytics(), analytics("\nsigned_up|4")])
+    outcome, model, _, _ = simulate([
+        counts(2024), answer(("Nobody registered.", ["E1"])), counts(2026, "retry"),
+        answer(("Assuming 2026, four signups were recorded.", ["E2"])),
+    ], runner, question="How many signups on November 6 and 7?")
+    instructions, _, schemas, _ = model.requests[0]
+    description = next(t["description"] for t in schemas if t["name"] == "posthog_event_counts")
+    assert "2026-11-05" in description and "2026-12-01" in description
+    assert "disclose material temporal assumptions" in instructions and "proxy metrics" in instructions
+    assert model.required == [False, False, True, False]
+    assert model.requests[2][2] == tools.TOOLS
+    assert "independent evidence" in instructions
+    assert json.loads(model.requests[1][1][-1]["output"])["measurement"]["coverage"] == "outside"
+    assert not outcome["qualified"] and set(outcome["citations"]) == {"E2"}
+    assert "Nobody" not in outcome["text"]
+
+
+@pytest.mark.parametrize(("year", "rows"), [(2026, ""), (2024, "\nsigned_up|4")])
+def test_confident_empty_or_outside_claim_rejected_after_one_recovery(year, rows):
+    bad = answer(("Unsupported finding.", ["E1"]))
+    outcome, model, store, runner = simulate(
+        [counts(year), bad, counts(year, "second"), bad], AsyncMock(return_value=analytics(rows)),
+        question=f"How many signups on November 6 and 7, {year}?")
+    assert "Never change an explicitly requested year" in model.requests[0][0]
+    assert all(c.args[1]["start"] == f"{year}-11-06" for c in runner.await_args_list)
+    assert len(model.requests) == 4 and len(store.attempts) == 2
+    assert outcome["stop_reason"] == "insufficient_measurement"
+    assert outcome["qualified"] and "Unsupported" not in outcome["text"]
+
+
+@pytest.mark.parametrize(("limits", "reason"), [
+    (Limits(rounds=3), "insufficient_measurement"),
+    (Limits(tool_calls=1), "tool_limit"),
+    (Limits(total_output_tokens=2048), "output_limit"),
+])
+def test_recovery_budget_never_leaks_rejected_answer(limits, reason):
+    outcome, model, _, _ = simulate(
+        [counts(2026), answer(("Zero customers.", ["E1"]))], AsyncMock(return_value=analytics()), limits)
+    assert len(model.requests) == 2 and outcome["stop_reason"] == reason
+    assert outcome["qualified"] and "Zero customers" not in outcome["text"]
+
+
+def test_recovery_rejects_final_answer_without_required_call():
+    outcome, model, _, runner = simulate([
+        counts(2026), answer(("Unsupported.", ["E1"])), answer(("Still unsupported.", ["E1"])),
+    ], AsyncMock(return_value=analytics()))
+    assert model.required == [False, False, True] and runner.await_count == 1
+    assert outcome["stop_reason"] == "insufficient_measurement"
+    assert outcome["text"].split("\n\n")[0] == "I couldn't establish an answer from the available evidence."
+
+
+def test_empty_citation_free_answer_can_recover_with_independent_evidence():
+    runner = AsyncMock(side_effect=[analytics(), account()])
+    outcome, _, _, _ = simulate([
+        counts(2026), answer(uncertain=True), ModelRound(calls=(call(),)),
+        answer(("The account exists.", ["E2"])),
+    ], runner)
+    assert not outcome["qualified"] and set(outcome["citations"]) == {"E2"}
+
+
+def test_observed_partial_period_can_be_reported_without_forced_recovery():
+    query = call("posthog_event_counts", {
+        "start": "2026-11-01", "end": "2026-11-08", "events": ["signed_up"],
+        "daily": False, "synthetic_only": True,
+    })
+    outcome, model, _, runner = simulate([
+        ModelRound(calls=(query,)),
+        answer(("Four signups recorded during the covered portion only.", ["E1"]), uncertain=True),
+    ], AsyncMock(return_value=analytics("\nsigned_up|4")))
+    assert json.loads(model.requests[1][1][-1]["output"])["measurement"]["coverage"] == "partial"
+    assert runner.await_count == 1 and "Four signups" in outcome["text"]
+    assert "insufficient to confirm every part" in outcome["text"]
+
+
+def test_recovery_timeout_cannot_restore_previous_claim():
+    async def stalled_retry(name, args):
+        if args["start"].startswith("2024"):
+            return analytics()
+        await asyncio.sleep(10)
+
+    outcome, _, _, _ = simulate([
+        counts(2024), answer(("Unsupported finding.", ["E1"])), counts(2026, "retry"),
+    ], stalled_retry, Limits(seconds=0.25))
+    assert outcome["stop_reason"] == "timeout"
+    assert outcome["usage"]["tool_calls"] == 2 and "Unsupported" not in outcome["text"]
 
 
 def test_dynamic_multiround_selection_and_persistence():
@@ -140,7 +254,8 @@ def test_round_limit_leaves_last_round_for_synthesis():
 
 def test_aggregate_context_and_output_budgets_are_enforced():
     question = "What plan is Alice on?"
-    estimate = _context_estimate([{"role": "user", "content": question}], tools.TOOLS)
+    estimate = _context_estimate([{"role": "user", "content": question}], tools.TOOLS,
+                                 INSTRUCTIONS + _temporal_context())
     outcome, model, _, _ = simulate(
         [ModelRound(calls=(call(),))], question=question,
         limits=replace(Limits(), total_input_tokens=estimate + 5),

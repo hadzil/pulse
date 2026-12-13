@@ -13,6 +13,7 @@ from mcp import ClientSession
 from mcp.types import PaginatedRequestParams
 from mcp.client.streamable_http import streamable_http_client
 
+from pulse_posthog.dataset import DATASET, END_EXCLUSIVE, START
 from pulse_posthog.transport import BoundedMCPTransport, HTTP_SECONDS, private_mcp_logs
 
 
@@ -25,7 +26,6 @@ EVENT_NAMES = frozenset({
     "signed_up", "list_created", "task_added", "task_completed", "task_done",
     "list_shared", "upgraded",
 })
-DATASET = "pulse-synthetic-2026-11-v1"
 MAX_PAYLOAD_BYTES = 24 * 1024
 MAX_DISCOVERY_PAGES = 4
 CALL_SECONDS = 15
@@ -240,7 +240,7 @@ class PostHogAnalyticsClient:
     async def november_completion_counts(self) -> dict:
         """Investigate the v0.2.0 event rename in the November synthetic dataset."""
         return await self.event_counts(
-            date(2026, 11, 5), date(2026, 12, 1), daily=True, synthetic_dataset=DATASET
+            START, END_EXCLUSIVE, daily=True, synthetic_dataset=DATASET
         )
 
 

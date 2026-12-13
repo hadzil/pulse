@@ -6,7 +6,36 @@ import logging
 import httpx
 import pytest
 
-from pulse_posthog import client, transport
+from pulse_posthog import client, dataset, transport
+
+
+@pytest.mark.parametrize(("start", "end", "synthetic", "expected"), [
+    ("2026-11-05", "2026-12-01", True, "full"),
+    ("2026-11-01", "2026-11-05", True, "outside"),
+    ("2026-12-01", "2026-12-07", True, "outside"),
+    ("2026-11-01", "2026-11-06", True, "partial"),
+    ("2026-11-30", "2026-12-02", True, "partial"),
+    ("2024-01-01", "2024-01-02", False, "unknown"),
+])
+def test_dataset_overlap(start, end, synthetic, expected):
+    assert dataset.coverage({"start": start, "end": end, "synthetic_only": synthetic}) == expected
+
+
+@pytest.mark.parametrize(("data", "status"), [
+    (["event|event_count"], "empty"),
+    ({"results": []}, "empty"),
+    (["event|event_count\nsigned_up|2"], "observed"),
+    ({"results": [["signed_up", 3]], "truncated": True}, "incomplete"),
+    ({"results": [["signed_up", -1]]}, "unknown"),
+    (["unexpected"], "unknown"),
+])
+def test_calendar_coverage_is_independent_of_observations(data, status):
+    entry = {"arguments": {"start": "2026-11-06", "end": "2026-11-09", "synthetic_only": True,
+                           "events": ["signed_up"], "daily": False},
+             "result": {"data": data}, "truncated": False}
+    quality = dataset.measurement(entry)
+    assert quality["coverage"] == "full"
+    assert quality["observations"] == status
 
 
 KEY = "phx_synthetic_personal_key_only"

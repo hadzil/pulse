@@ -76,6 +76,22 @@ This was the main lesson of the project: valid citations, structured outputs and
 
 The final reviewer still depends on model judgment and is not guaranteed to detect every factual error.
 
+The final smoke test exposed two different failure modes. In one investigation, the reviewer returned `inconclusive` with `incomplete_original` even though all three claims had complete citations. I reproduced the failure without a model call. An uncited GitHub pull request result pushed the serialized preview from 7,451 to 12,867 bytes, exceeding the 10,000-byte limit.
+
+I limited the preview to cited attempts while retaining the full investigation history and the existing completeness checks. A new live review of the same investigation returned `correct`. The reviewer found support for each of the three claims in both the original evidence and fresh evidence it retrieved independently.
+
+The second failure was semantic. Both agents interpreted 26 simulated upgrades as evidence of revenue. Pulse processes no payments. Independently retrieving the same count reinforced the same mistake.
+
+### Adversarial testing and recovery
+
+When I omitted the year, the agents repeatedly queried November 2023 for a 2026 scenario. Support accepted the premise that users had stopped completing tasks and drew a negative conclusion about recovery from empty results. The reviewer even proposed a correction claiming that empty queries contained counts. The integrations worked and execution budget remained.
+
+I added shared dataset bounds, checks for empty or incorrectly scoped measurements, safer comparisons and one retry within the existing budget. The first live retest suppressed the false claim but ended with a disclaimer because the model skipped the optional tool call. I then supplied both agents with the current UTC date and dataset window, required a tool call during recovery and clarified the fallback.
+
+In the final five support cases, the agent challenged the November 12 premise using PostHog and GitHub, explained Alice’s limit and safely abstained for an explicit 2023 query despite an irrelevant account lookup. It distinguished the November 16 instrumentation fix from activity recovery but missed a useful comparison. Recorded completions averaged 100.67 per day after release versus 93.71 before the incident. It still suggested that upgrades indicated revenue.
+
+These general checks add complexity and can cause conservative abstention. They cannot guarantee that a model chooses relevant evidence or interprets it correctly. Reviewer comparability also limits independent challenges when the original query used the wrong dates or evidence source.
+
 ## 5. Other challenges and abandoned approaches
 
 The hosted PostHog MCP integration required adjustments to credential scopes, project verification and the accepted query syntax. Live verification exposed compatibility differences that mocked tests had not identified.
@@ -104,9 +120,13 @@ Automatic reviewer discovery is disabled by default to avoid unexpected processi
 
 ## 7. Final verification
 
-The final implementation passed 142 PostgreSQL tests, including a verification run from a clean public repository clone.
+The final suite passed all 174 tests against an isolated PostgreSQL database. The earlier clean clone of the public repository passed all 142 tests available at that point.
 
 Live verification covered the three evidence integrations, support investigations, Discord channel and thread mentions, manual and automatic reviewer execution, correction approval and dashboard visibility.
+
+The final automatic reviews supported the November 12 explanation and Alice’s sharing limit. They left the explicit 2023 abstention inconclusive and correctly separated 26 upgrades from the unsupported revenue inference. I gave the November 16 review a qualified pass. It accepted the instrumentation fix but missed the higher post-release daily average.
+
+I retained GPT-4.1-mini and froze the architecture for submission. Further work on semantic reasoning, reviewer comparability and quantitative analysis is deferred.
 
 The application was publicly deployed, and its GitHub Actions deployment workflow was verified.
 

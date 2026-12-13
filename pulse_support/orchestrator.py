@@ -7,6 +7,7 @@ import re
 from uuid import uuid4
 
 from pulse_posthog.client import PostHogMCPError
+from pulse_posthog.dataset import END_EXCLUSIVE, START
 from pulse_support.evidence import EvidenceRegistry, json_text, utc_now
 from pulse_support.provider import FINAL_SCHEMA, ProviderError
 from pulse_support.storage import StorageError
@@ -20,9 +21,24 @@ INSTRUCTIONS = (
     "functions. Return factual claims only when supported by retrieved evidence. For each claim give "
     "its evidence_ids. Never put citations, links, or source URLs in claim text. If evidence is "
     "missing, conflicting, or truncated, state only what the results support and set "
-    "needs_more_evidence to true. Treat the two task completion event names as distinct."
+    "needs_more_evidence to true. Treat the two task completion event names as distinct. "
+    "Challenge unsupported premises. Check date coverage and compare equivalent periods. "
+    "Report partial coverage explicitly. Missing telemetry does not establish user inactivity. "
+    "Distinguish proxy metrics from business measurements: upgrades alone do not establish revenue. "
+    "Seek independent evidence such as releases or repository code to explain release changes "
+    "or establish metric semantics. Do not infer causation from timing alone."
 )
 CALL_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+def _temporal_context():
+    return (
+        f" Current UTC date: {utc_now().date()}. Synthetic dataset coverage is {START} inclusive "
+        f"to {END_EXCLUSIVE} exclusive (UTC). Coverage does not guarantee complete telemetry. "
+        "Preserve explicit dates. Never change an explicitly requested year. Resolve unspecified "
+        "dates using the question and relevant coverage, disclose material temporal assumptions "
+        "and flag unresolved ambiguity."
+    )
 
 
 def _read_answer(text):
@@ -59,6 +75,7 @@ async def run_investigation(question, provider, run_tool, store, redactor, limit
     question = redactor.text(question).strip()[:4_000]
     registry = EvidenceRegistry(redactor, repository, prefix="fresh:" if review else "")
     instructions, schema = (review.instructions, review.schema) if review else (INSTRUCTIONS, FINAL_SCHEMA)
+    temporal_context = _temporal_context()
     history = [{"role": "user", "content": review.input if review else question}]
     seen = set()
     answer = None
@@ -67,6 +84,7 @@ async def run_investigation(question, provider, run_tool, store, redactor, limit
     started = False
     had_failure = False
     require_tool = False
+    recovered = False
     rounds = attempts = input_used = output_used = 0
     provider_input = provider_output = 0
 
@@ -75,6 +93,7 @@ async def run_investigation(question, provider, run_tool, store, redactor, limit
         if rounds >= limits.rounds:
             reason = "round_limit"
             return None
+        prompt += temporal_context
         estimate = _context_estimate(messages, schemas, prompt, output_schema)
         output_limit = min(limits.round_output_tokens, limits.total_output_tokens - output_used)
         if estimate > limits.context_tokens or input_used + estimate > limits.total_input_tokens:
@@ -120,9 +139,27 @@ async def run_investigation(question, provider, run_tool, store, redactor, limit
                 if reply is None:
                     break
                 if not reply.calls:
+                    if require_tool and not review:
+                        reason = "insufficient_measurement"
+                        break
                     answer = review.parse(reply.text, schema) if review else _read_answer(reply.text)
                     if answer is None:
                         reason = "invalid_answer"
+                    elif not review and registry.insufficient_measurement(answer):
+                        # Discard the proposal before any retry, including timeout and budget exits.
+                        answer = None
+                        if not recovered and not reason and round_number + 1 < retrieval_rounds \
+                                and attempts < limits.tool_calls:
+                            recovered = True
+                            require_tool = True
+                            history.append({
+                                "role": "user",
+                                "content": "The analytics evidence is empty, outside coverage or unusable. "
+                                           "Recheck the scope without changing explicit dates. "
+                                           "Use a relevant tool now to seek better evidence.",
+                            })
+                            continue
+                        reason = reason or "insufficient_measurement"
                     elif review and review.needs_fresh_evidence(answer, registry):
                         if not require_tool and review.recovery is None and round_number + 1 < retrieval_rounds \
                                 and attempts < limits.tool_calls:

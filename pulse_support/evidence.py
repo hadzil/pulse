@@ -6,6 +6,8 @@ import os
 import re
 from urllib.parse import urlsplit
 
+from pulse_posthog.dataset import measurement
+
 
 SECRET_SETTINGS = (
     "OPENAI_API_KEY", "MCP_DB_PASSWORD", "SUPPORT_DB_PASSWORD", "PULSE_GITHUB_TOKEN",
@@ -26,6 +28,7 @@ LINK = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://|mailto:|www\.|\]\s*\(|<[^>]+>|\[\
 VIEW_NAMES = {"pulse_support.accounts", "pulse_support.shared_lists", "pulse_support.task_summaries"}
 EVIDENCE_BYTES = 16_384
 MODEL_EVIDENCE_BYTES = 4_096
+NO_ANSWER = "I couldn't establish an answer from the available evidence."
 
 
 def utc_now():
@@ -137,11 +140,32 @@ class EvidenceRegistry:
         self.entries[entry["evidence_id"]] = entry
 
     def model_data(self, entry):
-        data, clipped = bounded(entry["result"], MODEL_EVIDENCE_BYTES)
-        return {
-            "evidence_id": entry["evidence_id"], "untrusted_content": data,
-            "truncated": entry["truncated"] or clipped,
-        }
+        envelope = {"evidence_id": entry["evidence_id"], "truncated": entry["truncated"]}
+        budget = MODEL_EVIDENCE_BYTES
+        if entry["tool"] == "posthog_event_counts":
+            envelope["measurement"] = measurement(entry)
+            budget -= len(json_text({**envelope, "untrusted_content": None}))
+        data, clipped = bounded(entry["result"], budget)
+        if clipped:
+            envelope["truncated"] = True
+            if "measurement" in envelope:
+                envelope["measurement"]["observations"] = "incomplete"
+        return {**envelope, "untrusted_content": data}
+
+    def insufficient_measurement(self, answer):
+        cited = set()
+        for claim in answer["claims"]:
+            if isinstance(claim, dict) and isinstance(claim.get("evidence_ids"), list):
+                cited.update(eid for eid in claim["evidence_ids"]
+                             if isinstance(eid, str) and eid in self.entries)
+        # A citation-free fallback can also follow an empty analytics query.
+        for eid in cited or self.entries:
+            entry = self.entries[eid]
+            if entry["tool"] == "posthog_event_counts":
+                quality = measurement(entry)
+                if quality["coverage"] == "outside" or quality["observations"] != "observed":
+                    return True
+        return False
 
     def render(self, answer, reason=None):
         accepted = []
@@ -173,7 +197,9 @@ class EvidenceRegistry:
                          or any(self.entries[item]["truncated"] or self.entries[item].get("model_truncated")
                                 for item in cited_refs)
                          or (isinstance(answer, dict) and answer.get("needs_more_evidence") is True))
-        if qualified:
+        if not accepted:
+            accepted.append(NO_ANSWER)
+        elif qualified:
             accepted.append("The available evidence is insufficient to confirm every part of this answer.")
         if not cited_refs:
             cited_refs.update({
